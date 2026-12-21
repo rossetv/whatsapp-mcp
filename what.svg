@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="1676" viewBox="0 0 830 1676" role="img" aria-label="Message receipts, as Claude sees them"><title>Message receipts, as Claude sees them</title><style>
+svg{--bg:#ffffff;--box:#ffffff;--box2:#f6f8fa;--border:#d1d9e0;--text:#1f2328;--quiet:#59636e;--line:#6e7781;--blue:#0969da;--tint:#ddf4ff;--red:#cf222e}
+@media (prefers-color-scheme: dark){svg{--bg:#0d1117;--box:#0d1117;--box2:#151b23;--border:#3d444d;--text:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--blue:#4493f8;--tint:#121d2f;--red:#f85149}}
+text{font-family:-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}
+.m{font-family:ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace}
+.bg{fill:var(--bg)}
+.box{fill:var(--box);stroke:var(--border);stroke-width:1}
+.box2{fill:var(--box2);stroke:var(--border);stroke-width:1}
+.newb{fill:var(--tint);stroke:var(--blue);stroke-width:1.25}
+.chgb{fill:var(--box);stroke:var(--blue);stroke-width:1.25}
+.fbox{fill:var(--box)}.fbox2{fill:var(--box2)}.ftint{fill:var(--tint)}
+.bl{stroke:var(--blue);stroke-width:1}
+.t{fill:var(--text)}.q{fill:var(--quiet)}.blue{fill:var(--blue)}.red{fill:var(--red)}
+.ln{stroke:var(--line);fill:none;stroke-width:1.25}
+.lnred{stroke:var(--red);fill:none;stroke-width:1.25}
+.ahp{stroke:var(--line);fill:none;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+.lit{fill:none;stroke:var(--text);stroke-width:2;opacity:0}
+.litred{fill:none;stroke:var(--red);stroke-width:2;opacity:0}
+.dot{fill:var(--blue);opacity:0}
+.hl{fill:var(--tint);stroke:var(--blue);stroke-width:1}
+@keyframes lit0{0%{opacity:0}0%{opacity:0}1%{opacity:1}18.3%{opacity:1}19.3%{opacity:0}100%{opacity:0}}.lit0{animation:lit0 12s linear infinite}@keyframes dot0{0%{opacity:0;transform:translate(194.5px,139px)}17.5%{opacity:0;transform:translate(194.5px,139px)}18%{opacity:1;transform:translate(194.5px,139px)}25%{opacity:1;transform:translate(224.5px,139px)}25.5%{opacity:0;transform:translate(224.5px,139px)}100%{opacity:0;transform:translate(224.5px,139px)}}.dot0{animation:dot0 12s linear infinite}@keyframes lit1{0%{opacity:0}25%{opacity:0}26%{opacity:1}43.3%{opacity:1}44.3%{opacity:0}100%{opacity:0}}.lit1{animation:lit1 12s linear infinite}@keyframes dot1{0%{opacity:0;transform:translate(399px,139px)}42.5%{opacity:0;transform:translate(399px,139px)}43%{opacity:1;transform:translate(399px,139px)}50%{opacity:1;transform:translate(429px,139px)}50.5%{opacity:0;transform:translate(429px,139px)}100%{opacity:0;transform:translate(429px,139px)}}.dot1{animation:dot1 12s linear infinite}@keyframes lit2{0%{opacity:0}50%{opacity:0}51%{opacity:1}68.3%{opacity:1}69.3%{opacity:0}100%{opacity:0}}.lit2{animation:lit2 12s linear infinite}@keyframes dot2{0%{opacity:0;transform:translate(603.5px,139px)}67.5%{opacity:0;transform:translate(603.5px,139px)}68%{opacity:1;transform:translate(603.5px,139px)}75%{opacity:1;transform:translate(633.5px,139px)}75.5%{opacity:0;transform:translate(633.5px,139px)}100%{opacity:0;transform:translate(633.5px,139px)}}.dot2{animation:dot2 12s linear infinite}@keyframes lit3{0%{opacity:0}75%{opacity:0}76%{opacity:1}96.7%{opacity:1}97.7%{opacity:0}100%{opacity:0}}.lit3{animation:lit3 12s linear infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style><defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1.5 1.5 L8.5 5 L1.5 8.5" class="ahp"/></marker></defs><rect x="0" y="0" width="830" height="1676" rx="0" class="bg"/><text x="24" y="38" class="t" font-size="20" font-weight="600" textLength="362.2" lengthAdjust="spacingAndGlyphs">Message receipts, as Claude sees them</text>
+<text x="24" y="62" class="q" font-size="13" textLength="488.2" lengthAdjust="spacingAndGlyphs">The tool calls Claude makes and the JSON each one returns, the usual case first.</text>
+<text x="24" y="96" class="t" font-size="13" font-weight="600" textLength="452.9" lengthAdjust="spacingAndGlyphs">Playing: Claude sends a message, gets its id, then checks until it is read</text>
+<rect x="24" y="110" width="168.5" height="58" rx="6" class="box2"/>
+<text x="38" y="133" class="q" font-size="12" textLength="76.6" lengthAdjust="spacingAndGlyphs">Claude sends</text>
+<text x="38" y="153" class="t m" font-size="13" textLength="93.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">send_message</text>
+<path d="M192.5 139 L228.5 139" class="ln wire" marker-end="url(#ah)"/>
+<rect x="228.5" y="110" width="168.5" height="58" rx="6" class="box2"/>
+<text x="242.5" y="133" class="q" font-size="12" textLength="61.7" lengthAdjust="spacingAndGlyphs">Gets the id</text>
+<text x="242.5" y="153" class="t m" font-size="13" textLength="109.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">&quot;3EB0A1B2C3D4&quot;</text>
+<path d="M397 139 L433 139" class="ln wire" marker-end="url(#ah)"/>
+<rect x="433" y="110" width="168.5" height="58" rx="6" class="box2"/>
+<text x="447" y="133" class="q" font-size="12" textLength="85.8" lengthAdjust="spacingAndGlyphs">Status at 10:03</text>
+<text x="447" y="153" class="t m" font-size="13" textLength="86.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve">&quot;delivered&quot;</text>
+<path d="M601.5 139 L637.5 139" class="ln wire" marker-end="url(#ah)"/>
+<rect x="637.5" y="110" width="168.5" height="58" rx="6" class="box2"/>
+<text x="651.5" y="133" class="q" font-size="12" textLength="85.9" lengthAdjust="spacingAndGlyphs">Status at 10:06</text>
+<text x="651.5" y="153" class="t m" font-size="13" textLength="47" lengthAdjust="spacingAndGlyphs" xml:space="preserve">&quot;read&quot;</text>
+<rect x="24" y="110" width="168.5" height="58" rx="6" class="lit lit0"/>
+<circle r="4" class="dot dot0"/>
+<rect x="228.5" y="110" width="168.5" height="58" rx="6" class="lit lit1"/>
+<circle r="4" class="dot dot1"/>
+<rect x="433" y="110" width="168.5" height="58" rx="6" class="lit lit2"/>
+<circle r="4" class="dot dot2"/>
+<rect x="637.5" y="110" width="168.5" height="58" rx="6" class="lit lit3"/>
+<rect x="24" y="196" width="782" height="162" rx="8" class="chgb"/>
+<rect x="725" y="187" width="65" height="18" rx="9" class="fbox bl"/><text x="732" y="200" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<text x="40" y="226" class="t" font-size="15" font-weight="600" textLength="121.5" lengthAdjust="spacingAndGlyphs">1  Send, get an id</text>
+<text x="40" y="260" class="t m" font-size="12" textLength="440.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">send_message(recipient=&quot;15550000001&quot;, message=&quot;Running late&quot;)</text>
+<rect x="40" y="270" width="750" height="70" rx="6" class="box"/>
+<text x="52" y="291" class="t m" font-size="12" textLength="122.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;success&quot;: true,</text>
+<text x="52" y="309" class="t m" font-size="12" textLength="411.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;message&quot;: &quot;Message sent to 15550000001@s.whatsapp.net&quot;,</text>
+<rect x="56.7" y="314" width="207.3" height="18" rx="3" class="hl"/>
+<rect x="282.7" y="314" width="38.2" height="18" rx="9" class="ftint bl"/><text x="289.7" y="327" class="blue" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<text x="52" y="327" class="t m" font-size="12" textLength="216.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;message_id&quot;: &quot;3EB0A1B2C3D4&quot;}</text>
+<rect x="24" y="378" width="782" height="180" rx="8" class="newb"/>
+<rect x="751.8" y="369" width="38.2" height="18" rx="9" class="ftint bl"/><text x="758.8" y="382" class="blue" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<text x="40" y="408" class="t" font-size="15" font-weight="600" textLength="104.2" lengthAdjust="spacingAndGlyphs">2  Was it read?</text>
+<text x="40" y="442" class="t m" font-size="12" textLength="462.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">get_message_status(&quot;3EB0A1B2C3D4&quot;, &quot;15550000001@s.whatsapp.net&quot;)</text>
+<rect x="40" y="452" width="750" height="88" rx="6" class="box"/>
+<text x="52" y="473" class="t m" font-size="12" textLength="520.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;message_id&quot;: &quot;3EB0A1B2C3D4&quot;, &quot;chat_jid&quot;: &quot;15550000001@s.whatsapp.net&quot;,</text>
+<text x="52" y="491" class="t m" font-size="12" textLength="390.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;from_me&quot;: true, &quot;is_group&quot;: false, &quot;status&quot;: &quot;read&quot;,</text>
+<text x="52" y="509" class="t m" font-size="12" textLength="325.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;delivered_at&quot;: &quot;2026-12-21T10:02:11+00:00&quot;,</text>
+<text x="52" y="527" class="t m" font-size="12" textLength="426.3" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;read_at&quot;: &quot;2026-12-21T10:05:40+00:00&quot;, &quot;played_at&quot;: null}</text>
+<rect x="24" y="578" width="782" height="450" rx="8" class="newb"/>
+<rect x="751.8" y="569" width="38.2" height="18" rx="9" class="ftint bl"/><text x="758.8" y="582" class="blue" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<rect x="594" y="697" width="196" height="117" rx="6" class="box2"/>
+<text x="608" y="721" class="t" font-size="13" textLength="134.9" lengthAdjust="spacingAndGlyphs">A group’s status is the</text>
+<text x="608" y="740" class="t" font-size="13" textLength="148.9" lengthAdjust="spacingAndGlyphs">stage every member has</text>
+<text x="608" y="759" class="t" font-size="13" textLength="123.7" lengthAdjust="spacingAndGlyphs">reached. 2 of 5 have</text>
+<text x="608" y="778" class="t" font-size="13" textLength="84.9" lengthAdjust="spacingAndGlyphs">read it, so it is</text>
+<text x="608" y="797" class="t" font-size="13" textLength="83.9" lengthAdjust="spacingAndGlyphs">still delivered.</text>
+<text x="40" y="608" class="t" font-size="15" font-weight="600" textLength="196.6" lengthAdjust="spacingAndGlyphs">3  Who in the group read it?</text>
+<text x="40" y="642" class="t m" font-size="12" textLength="440.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">get_message_status(&quot;3EB0C9D8E7F6&quot;, &quot;120363000000000000@g.us&quot;)</text>
+<rect x="40" y="652" width="538" height="358" rx="6" class="box"/>
+<text x="52" y="673" class="t m" font-size="12" textLength="216.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;message_id&quot;: &quot;3EB0C9D8E7F6&quot;,</text>
+<text x="52" y="691" class="t m" font-size="12" textLength="281.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;chat_jid&quot;: &quot;120363000000000000@g.us&quot;,</text>
+<text x="52" y="709" class="t m" font-size="12" textLength="252.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;from_me&quot;: true, &quot;is_group&quot;: true,</text>
+<rect x="56.7" y="714" width="156.7" height="18" rx="3" class="hl"/>
+<text x="52" y="727" class="t m" font-size="12" textLength="166.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;status&quot;: &quot;delivered&quot;,</text>
+<text x="52" y="745" class="t m" font-size="12" textLength="411.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;recipients&quot;: 5, &quot;delivered&quot;: 5, &quot;read&quot;: 2, &quot;played&quot;: 0,</text>
+<text x="52" y="763" class="t m" font-size="12" textLength="209.5" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;recipients_complete&quot;: true,</text>
+<text x="52" y="781" class="t m" font-size="12" textLength="137.3" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;per_recipient&quot;: [</text>
+<text x="52" y="799" class="t m" font-size="12" textLength="411.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   {&quot;jid&quot;: &quot;15550000004@s.whatsapp.net&quot;, &quot;name&quot;: &quot;Carol&quot;,</text>
+<text x="52" y="817" class="t m" font-size="12" textLength="447.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    &quot;status&quot;: &quot;delivered&quot;, &quot;at&quot;: &quot;2026-12-21T10:02:15+00:00&quot;},</text>
+<text x="52" y="835" class="t m" font-size="12" textLength="397.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   {&quot;jid&quot;: &quot;15550000005@s.whatsapp.net&quot;, &quot;name&quot;: &quot;Dan&quot;,</text>
+<text x="52" y="853" class="t m" font-size="12" textLength="447.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    &quot;status&quot;: &quot;delivered&quot;, &quot;at&quot;: &quot;2026-12-21T10:02:19+00:00&quot;},</text>
+<text x="52" y="871" class="t m" font-size="12" textLength="404.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   {&quot;jid&quot;: &quot;15550000006@s.whatsapp.net&quot;, &quot;name&quot;: &quot;Erin&quot;,</text>
+<text x="52" y="889" class="t m" font-size="12" textLength="447.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    &quot;status&quot;: &quot;delivered&quot;, &quot;at&quot;: &quot;2026-12-21T10:03:02+00:00&quot;},</text>
+<text x="52" y="907" class="t m" font-size="12" textLength="411.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   {&quot;jid&quot;: &quot;15550000002@s.whatsapp.net&quot;, &quot;name&quot;: &quot;Alice&quot;,</text>
+<text x="52" y="925" class="t m" font-size="12" textLength="411.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    &quot;status&quot;: &quot;read&quot;, &quot;at&quot;: &quot;2026-12-21T10:06:02+00:00&quot;},</text>
+<text x="52" y="943" class="t m" font-size="12" textLength="397.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">   {&quot;jid&quot;: &quot;15550000003@s.whatsapp.net&quot;, &quot;name&quot;: &quot;Bob&quot;,</text>
+<text x="52" y="961" class="t m" font-size="12" textLength="404.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    &quot;status&quot;: &quot;read&quot;, &quot;at&quot;: &quot;2026-12-21T10:07:45+00:00&quot;}</text>
+<text x="52" y="979" class="t m" font-size="12" textLength="21.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> ],</text>
+<text x="52" y="997" class="t m" font-size="12" textLength="245.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;per_recipient_truncated&quot;: false}</text>
+<path d="M594 723 L214.4 723" class="ln wire" marker-end="url(#ah)"/>
+<rect x="24" y="1048" width="782" height="204" rx="8" class="chgb"/>
+<rect x="725" y="1039" width="65" height="18" rx="9" class="fbox bl"/><text x="732" y="1052" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<text x="40" y="1078" class="t" font-size="15" font-weight="600" textLength="86" lengthAdjust="spacingAndGlyphs">4  In listings</text>
+<text x="40" y="1110" class="q" font-size="13" textLength="633" lengthAdjust="spacingAndGlyphs">Our own messages now carry a status; incoming messages are unchanged. Other fields are left out here.</text>
+<text x="40" y="1136" class="t m" font-size="12" textLength="440.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">list_messages(chat_jid=&quot;15550000001@s.whatsapp.net&quot;, limit=2)</text>
+<rect x="40" y="1146" width="750" height="88" rx="6" class="box"/>
+<text x="52" y="1167" class="t m" font-size="12" textLength="469.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[{&quot;id&quot;: &quot;3A9F00E1D2C7&quot;, &quot;timestamp&quot;: &quot;2026-12-21T10:06:30+00:00&quot;,</text>
+<text x="52" y="1185" class="t m" font-size="12" textLength="469.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  &quot;content&quot;: &quot;No worries, see you soon&quot;, &quot;is_from_me&quot;: false, …},</text>
+<text x="52" y="1203" class="t m" font-size="12" textLength="469.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> {&quot;id&quot;: &quot;3EB0A1B2C3D4&quot;, &quot;timestamp&quot;: &quot;2026-12-21T10:01:58+00:00&quot;,</text>
+<rect x="425.2" y="1208" width="120.6" height="18" rx="3" class="hl"/>
+<rect x="571.7" y="1208" width="38.2" height="18" rx="9" class="ftint bl"/><text x="578.7" y="1221" class="blue" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<text x="52" y="1221" class="t m" font-size="12" textLength="505.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  &quot;content&quot;: &quot;Running late&quot;, &quot;is_from_me&quot;: true, …, &quot;status&quot;: &quot;read&quot;}]</text>
+<rect x="24" y="1272" width="782" height="380" rx="8" class="newb"/>
+<rect x="751.8" y="1263" width="38.2" height="18" rx="9" class="ftint bl"/><text x="758.8" y="1276" class="blue" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<text x="40" y="1302" class="t" font-size="15" font-weight="600" textLength="153.5" lengthAdjust="spacingAndGlyphs">5  When it can’t know</text>
+<text x="40" y="1334" class="q" font-size="13" textLength="666.9" lengthAdjust="spacingAndGlyphs">A group message whose member list was not recorded: the counts cover only those who sent a receipt, so the</text>
+<text x="40" y="1354" class="q" font-size="13" textLength="112.5" lengthAdjust="spacingAndGlyphs">status is unknown.</text>
+<text x="40" y="1380" class="t m" font-size="12" textLength="440.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">get_message_status(&quot;3EB0F5E6A7B8&quot;, &quot;120363000000000001@g.us&quot;)</text>
+<rect x="40" y="1390" width="750" height="106" rx="6" class="box"/>
+<text x="52" y="1411" class="t m" font-size="12" textLength="498.5" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;message_id&quot;: &quot;3EB0F5E6A7B8&quot;, &quot;chat_jid&quot;: &quot;120363000000000001@g.us&quot;,</text>
+<rect x="309.6" y="1416" width="142.3" height="18" rx="3" class="hl"/>
+<text x="52" y="1429" class="t m" font-size="12" textLength="404.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;from_me&quot;: true, &quot;is_group&quot;: true, &quot;status&quot;: &quot;unknown&quot;,</text>
+<text x="52" y="1447" class="t m" font-size="12" textLength="411.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;recipients&quot;: 3, &quot;delivered&quot;: 3, &quot;read&quot;: 1, &quot;played&quot;: 0,</text>
+<rect x="56.7" y="1452" width="207.3" height="18" rx="3" class="hl"/>
+<text x="52" y="1465" class="t m" font-size="12" textLength="447.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;recipients_complete&quot;: false, &quot;per_recipient&quot;: […3 entries…],</text>
+<text x="52" y="1483" class="t m" font-size="12" textLength="245.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;per_recipient_truncated&quot;: false}</text>
+<text x="40" y="1528" class="q" font-size="13" textLength="514.5" lengthAdjust="spacingAndGlyphs">A recipient with read receipts turned off: they may have read it, but it stays delivered.</text>
+<text x="40" y="1554" class="t m" font-size="12" textLength="462.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">get_message_status(&quot;3EB0B4C5D6E7&quot;, &quot;15550000007@s.whatsapp.net&quot;)</text>
+<rect x="40" y="1564" width="750" height="70" rx="6" class="box"/>
+<text x="52" y="1585" class="t m" font-size="12" textLength="520.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;message_id&quot;: &quot;3EB0B4C5D6E7&quot;, &quot;chat_jid&quot;: &quot;15550000007@s.whatsapp.net&quot;,</text>
+<rect x="316.8" y="1590" width="156.7" height="18" rx="3" class="hl"/>
+<text x="52" y="1603" class="t m" font-size="12" textLength="426.3" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;from_me&quot;: true, &quot;is_group&quot;: false, &quot;status&quot;: &quot;delivered&quot;,</text>
+<text x="52" y="1621" class="t m" font-size="12" textLength="585.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> &quot;delivered_at&quot;: &quot;2026-12-21T09:14:03+00:00&quot;, &quot;read_at&quot;: null, &quot;played_at&quot;: null}</text></svg>
