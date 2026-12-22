@@ -3186,6 +3186,23 @@ func main() {
 	connection.qrChannel = func(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error) {
 		return connection.client.Load().GetQRChannel(ctx)
 	}
+	connection.currentVersion = func(ctx context.Context) bool {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		refused := store.GetWAVersion()
+		current, err := whatsmeow.GetLatestVersion(ctx, nil)
+		if err != nil {
+			logger.Warnf("WhatsApp refused version %s, and its current one could not be read: %.200s", refused, err.Error())
+			return false
+		}
+		if !refused.LessThan(*current) {
+			logger.Errorf("WhatsApp refused version %s, which is current: whatsmeow itself needs an update", refused)
+			return false
+		}
+		logger.Infof("WhatsApp refused version %s, so trying again with its current one, %s", refused, current)
+		store.SetWAVersion(*current)
+		return true
+	}
 	var registerEvents func(*whatsmeow.Client)
 	connection.preparePairing = func() { connection.replaceDeletedClient(container.NewDevice, registerEvents) }
 	if info, err := os.Stdout.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {

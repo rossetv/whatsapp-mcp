@@ -47,6 +47,10 @@ type connectionManager struct {
 	qrChannel      func(context.Context) (<-chan whatsmeow.QRChannelItem, error)
 	preparePairing func()
 	renderQR       func(string)
+	// currentVersion takes over WhatsApp's current version number. It reports false when
+	// that is no newer than the one just refused, so trying again would change nothing.
+	currentVersion func(context.Context) bool
+	nextVersion    time.Time
 }
 
 func newConnectionManager(paired bool) *connectionManager {
@@ -260,8 +264,14 @@ func (c *connectionManager) start() {
 			case <-ticker.C:
 				c.mu.Lock()
 				retry := c.status.Paired && (c.status.State == "disconnected" || c.status.State == "error") && !time.Now().Before(c.nextRetry)
+				// The version number is fixed when the bridge is built, and WhatsApp refuses old
+				// ones. Asking loads a web page, so once an hour is enough.
+				outdated := c.status.State == "outdated" && !c.active && c.currentVersion != nil && !time.Now().Before(c.nextVersion)
+				if outdated {
+					c.nextVersion = time.Now().Add(time.Hour)
+				}
 				c.mu.Unlock()
-				if retry {
+				if retry || outdated && c.currentVersion(c.ctx) {
 					c.reconnect()
 				}
 			}

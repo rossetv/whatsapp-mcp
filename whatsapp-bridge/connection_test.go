@@ -84,6 +84,40 @@ func TestConnectionPreservesActionableErrorsAfterSocketClose(t *testing.T) {
 		c.cancel()
 	}
 }
+func TestOutdatedClientTriesAgainOnlyWithANewerVersion(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		newer, accepted bool
+		state           string
+		attempts        int32
+	}{
+		{"a newer version is accepted", true, true, "connected", 2},
+		{"a newer version is refused too", true, false, "outdated", 2},
+		{"there is no newer version", false, false, "outdated", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			c := newConnectionManager(true)
+			var attempts, asked atomic.Int32
+			c.disconnect = func() {}
+			c.connect = func(context.Context) error {
+				if attempts.Add(1) > 1 && test.accepted {
+					c.handleEvent(&events.Connected{})
+				} else {
+					c.handleEvent(&events.ClientOutdated{})
+				}
+				return nil
+			}
+			c.currentVersion = func(context.Context) bool { asked.Add(1); return test.newer }
+			c.start()
+			t.Cleanup(c.close)
+			time.Sleep(3500 * time.Millisecond) // three turns of the retry loop
+			if s := c.snapshot().State; s != test.state || attempts.Load() != test.attempts || asked.Load() != 1 {
+				t.Fatalf("got %s after %d attempts, having asked %d times", s, attempts.Load(), asked.Load())
+			}
+		})
+	}
+}
 func TestConnectionSuccessClearsQRCode(t *testing.T) {
 	c, codes, _ := pairingFixture(t)
 	c.reconnect()

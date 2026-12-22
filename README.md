@@ -1116,10 +1116,11 @@ are preserved.
 
 ### Authentication Issues
 
-- **Pairing fails with `Client outdated` or HTTP 405**: Update to the latest
-  release and rebuild the bridge. WhatsApp periodically raises the minimum
-  supported linked-device client version, which can make older whatsmeow builds
-  fail before pairing completes.
+- **`Client outdated` or HTTP 405**: WhatsApp periodically raises the minimum
+  supported linked-device client version. The bridge then asks WhatsApp Web for
+  its current version number and connects again with that, at most once an hour.
+  If it is still refused, the protocol itself has changed: update to the latest
+  release and rebuild the bridge.
 - **QR Code Not Displaying**: Restart the bridge. Check terminal QR code support.
 - **Phone says "check your connection" after scanning**: WhatsApp answers a scan
   with a `companion_reg_refresh` notification, whatsmeow rotates the pairing
