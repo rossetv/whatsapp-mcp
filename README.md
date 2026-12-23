@@ -352,7 +352,7 @@ Returns `message_id` (`null` if the send failed).
 
 The bridge only reads files inside configured media roots. By default this is
 `~/.local/share/whatsapp-mcp/outbox`; set `WHATSAPP_MEDIA_ROOTS` to allow
-additional absolute directories.
+additional absolute directories. Files over 64 MB are refused.
 
 For documents, recipients receive only the filename portion of `file_path`;
 parent directories are not exposed.
