@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import hashlib
 import json
 import os
@@ -35,13 +36,14 @@ def server(tmp_path_factory):
         "WHATSAPP_UPLOAD_FILES": str(files),
         "WHATSAPP_UPLOAD_SOCKET": str(address),
     }
-    process = subprocess.Popen([sys.executable, str(SERVER)], env=env, stderr=subprocess.PIPE)
+    with open(root / "log", "wb") as log:
+        process = subprocess.Popen([sys.executable, str(SERVER)], env=env, stdout=log, stderr=log)
     deadline = time.time() + 15
     while not address.exists():
         assert process.poll() is None and time.time() < deadline, "the server did not start"
         time.sleep(0.05)
     with httpx.Client(transport=httpx.HTTPTransport(uds=str(address)), base_url="http://upload") as client:
-        client.socket_path = str(address)
+        client.socket_path, client.log = str(address), root / "log"
         yield client, tickets, files
     process.terminate()
     process.wait(10)
@@ -71,10 +73,15 @@ def wait_for(condition):
         time.sleep(0.02)
 
 
+def logged(client, since):
+    return client.log.read_text()[len(since) :].splitlines()
+
+
 def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
     client, tickets, files = server
     token, _ = uploads.create_ticket(tickets, "Kissel brick.jpg")
 
+    since = client.log.read_text()
     first = put(client, token, JPEG)
     again = put(client, token, b"\xff\xd8\xffother")
 
@@ -84,6 +91,8 @@ def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
     assert path.read_bytes() == JPEG
     assert (first.json()["bytes"], first.json()["sha256"]) == (len(JPEG), hashlib.sha256(JPEG).hexdigest())
     assert path.stat().st_mode & 0o777 == 0o600
+    # The whole of it: no token, file name or content, and nothing for the second try.
+    assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: accepted, {len(JPEG)} bytes"]
 
 
 def test_only_one_of_many_racing_uploads_wins(server):
@@ -116,22 +125,25 @@ def test_an_expired_ticket_is_refused_like_an_unknown_one(server):
 
 
 @pytest.mark.parametrize(
-    ("name", "body", "status"),
+    ("name", "body", "status", "outcome"),
     [
-        ("program.jpg", b"MZ\x90\x00" + b"\0" * 100, 415),
-        ("page.png", b"<html><script>", 415),
-        ("program.txt", b"\x7fELF\x02\x01\x01\x00", 415),
-        ("page.pdf", b"<html>", 415),
-        ("empty.txt", b"", 415),
-        ("huge.txt", b"a" * (uploads.MAX_BYTES + 1), 413),
+        ("program.jpg", b"MZ\x90\x00" + b"\0" * 100, 415, "refused type, 104 bytes"),
+        ("page.png", b"<html><script>", 415, "refused type, 14 bytes"),
+        ("program.txt", b"\x7fELF\x02\x01\x01\x00", 415, "refused type, 8 bytes"),
+        ("page.pdf", b"<html>", 415, "refused type, 6 bytes"),
+        ("empty.txt", b"", 415, "refused type, 0 bytes"),
+        ("huge.txt", b"a" * (uploads.MAX_BYTES + 1), 413, "too large"),
     ],
 )
-def test_a_refused_file_leaves_nothing_and_spends_the_ticket(server, name, body, status):
+def test_a_refused_file_leaves_nothing_and_spends_the_ticket(server, name, body, status, outcome):
     client, tickets, files = server
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, name)
+    since = client.log.read_text()
     assert put(client, token, body).status_code == status
     assert stored(files) == before
+    [line] = logged(client, since)
+    assert line.startswith(f"upload {uploads.ticket_id(token)[:12]}: {outcome}")
     assert put(client, token, JPEG).status_code == 404
 
 
@@ -139,15 +151,18 @@ def test_an_upload_that_breaks_off_leaves_nothing(server):
     client, tickets, files = server
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, "broken.jpg")
+    since = client.log.read_text()
     with socket.socket(socket.AF_UNIX) as connection:
         connection.connect(client.socket_path)
         head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
         connection.sendall(head.encode() + JPEG)
         wait_for(lambda: stored(files) != before)
-    wait_for(lambda: stored(files) == before)
+    wait_for(lambda: logged(client, since))
+    assert stored(files) == before
+    assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: cut off or timed out, {len(JPEG)} bytes"]
 
 
-async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch):
+async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(upload_server, "RECEIVE_SECONDS", 0.1)
     tickets, files = tmp_path / "t", tmp_path / "f"
     tickets.mkdir()
@@ -163,6 +178,39 @@ async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch):
         answer = await client.put("/upload", content=stalled(), headers={"X-Upload-Token": token})
     assert answer.status_code == 408
     assert stored(files) == []
+    assert f"cut off or timed out, {len(JPEG)} bytes" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("failing", ["mkdir", "open"])
+async def test_no_room_for_a_file_is_logged(tmp_path, monkeypatch, capsys, failing):
+    tickets, files = tmp_path / "t", tmp_path / "f"
+    tickets.mkdir()
+    files.mkdir()
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+
+    def full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    transport = httpx.ASGITransport(app=upload_server.create_app(tickets, files))
+    async with httpx.AsyncClient(transport=transport, base_url="http://upload") as client:
+        monkeypatch.setattr(Path if failing == "mkdir" else os, failing, full)
+        answer = await client.put("/upload", content=JPEG, headers={"X-Upload-Token": token})
+        monkeypatch.undo()
+    assert answer.status_code == 507
+    assert capsys.readouterr().err == f"upload {uploads.ticket_id(token)[:12]}: no space, 0 bytes\n"
+
+
+def test_a_request_without_a_valid_link_writes_nothing(server):
+    client, _, _ = server
+    since = client.log.read_text()
+    put(client, "A" * 43, JPEG)
+    client.get("/upload")
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.connect(client.socket_path)
+        connection.sendall(b"not a request\r\n\r\n")
+        while connection.recv(1024):
+            pass
+    assert logged(client, since) == []
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD", "POST", "DELETE", "OPTIONS"])
@@ -262,12 +310,14 @@ def test_the_tool_exists_only_when_uploads_are_set_up(tmp_path, monkeypatch):
     assert tool_names(server) == {"create_upload_link"}
 
 
-def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypatch):
+def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
     monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
     answer = main.create_upload_link("x'; echo owned; '.png")
     token = uploads.TOKEN.search(answer["command"].split("Token: ")[1]).group()
     assert "owned" not in answer["command"]
+    # What matches the link to its use in the receiver's log.
+    assert capsys.readouterr().err == f"Upload link created: {uploads.ticket_id(token)[:12]}\n"
     assert uploads.read_ticket(tmp_path, token) == "x'; echo owned; '.png"
     assert token not in "".join(p.name + p.read_text() for p in tmp_path.iterdir())
     assert main.create_upload_link("virus.exe")["success"] is False

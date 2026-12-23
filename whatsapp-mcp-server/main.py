@@ -506,6 +506,8 @@ def create_upload_link(filename: str) -> dict[str, Any]:
         token, expires = uploads.create_ticket(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), filename)
     except uploads.UploadError as exc:
         return {"success": False, "message": str(exc)}
+    # The receiver logs the same digits, so a link can be matched to its use. stdout is the protocol's on stdio.
+    print(f"Upload link created: {uploads.ticket_id(token)[:12]}", file=sys.stderr, flush=True)
     url = os.environ["WHATSAPP_UPLOAD_URL"]
     return {
         "success": True,

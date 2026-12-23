@@ -657,8 +657,10 @@ reachable without a login, so run it apart from everything else:
 
 A file is stored as it came, never opened, never given back, and deleted after
 25 minutes. The check of its type protects the recipient from a mislabelled file; it is
-not a virus scan. When a client asks you to approve `send_file`, it shows the
-recipient and the name but not the content: approve only a file you asked for.
+not a virus scan. Both processes log a short hash of each link, never the link
+itself or the file's name, so a link can be matched to its upload. When a client
+asks you to approve `send_file`, it shows the recipient and the name but not the
+content: approve only a file you asked for.
 
 ### Connection status and phone linking
 
