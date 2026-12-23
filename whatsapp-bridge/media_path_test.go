@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,6 +306,38 @@ func TestReadMediaFileRefusesWhatIsNoLongerAnOrdinaryFile(t *testing.T) {
 			t.Errorf("%s was read", path)
 		}
 	}
+}
+
+func TestReadMediaFileSendsAFileOfExactly64MBAndRefusesALargerOne(t *testing.T) {
+	root := resolvedTempDir(t)
+	path := writeFile(t, root, "big", "")
+	if err := os.Truncate(path, 64<<20); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readMediaFile(path, []string{root}); err != nil || len(got) != 64<<20 {
+		t.Fatalf("at the limit: %d bytes, %v", len(got), err)
+	}
+	if err := os.Truncate(path, 64<<20+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readMediaFile(path, []string{root}); err == nil || !strings.Contains(err.Error(), "64 MB") {
+		t.Fatalf("over the limit: %v", err)
+	}
+}
+
+// A file can grow after its size was checked, so the bytes read are limited too.
+func TestReadMediaRefusesWhatGrowsPastTheLimitInsteadOfCuttingItShort(t *testing.T) {
+	grown := io.LimitReader(zeros{}, 64<<20+1)
+	if got, err := readWithinLimit(grown); err == nil {
+		t.Fatalf("accepted %d bytes", len(got))
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }
 
 func resolvedTempDir(t *testing.T) string {
