@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 TICKET_SECONDS = 15 * 60
-MAX_LIVE_TICKETS = 10
+MAX_LIVE_TICKETS = 50  # used ones count until they expire
 MAX_BYTES = 32 * 1024 * 1024
 MAX_STEM_BYTES = 100
 HEAD_BYTES = 4096
