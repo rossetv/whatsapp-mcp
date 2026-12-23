@@ -67,6 +67,8 @@ async def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch
         monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
     else:
         monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
+    refusal = {"success": False, "message": whatsapp.NOWHERE}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(refusal))
     answer = await tool("123", str(tmp_path / UPLOADED / "gone.ogg"))
     assert answer["success"] is False
     assert ("create_upload_link" in answer["message"]) is uploads_on
@@ -88,6 +90,8 @@ async def test_the_answer_for_an_uploads_path_is_the_same_whether_or_not_the_fil
 @pytest.mark.parametrize("tool", SEND_TOOLS)
 async def test_only_a_missing_upload_is_to_be_uploaded_again(tmp_path, monkeypatch, tool):
     monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    refusal = {"success": False, "message": whatsapp.NOWHERE}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(refusal))
     assert "create_upload_link" not in (await tool("123", str(tmp_path / "gone.ogg")))["message"]
     path = tmp_path / UPLOADED / "here.ogg"
     path.parent.mkdir()
@@ -95,6 +99,25 @@ async def test_only_a_missing_upload_is_to_be_uploaded_again(tmp_path, monkeypat
     unsure = {"success": False, "message": f"timed out. {whatsapp.MAYBE}"}
     monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(unsure))
     assert (await tool("123", str(path)))["message"] == unsure["message"]
+
+
+async def test_a_refused_converted_copy_is_not_to_be_uploaded_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    path = tmp_path / UPLOADED / "here.mp3"
+    path.parent.mkdir()
+    path.write_bytes(b"mp3")
+    converted = tmp_path / "converted.ogg"
+    converted.write_bytes(b"OggS")
+    monkeypatch.setattr(whatsapp.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(whatsapp.audio, "convert_to_opus_ogg_temp", lambda p: str(converted))
+    refusal = {"success": False, "message": whatsapp.NOWHERE}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(refusal))
+
+    answer = await main.send_audio_message("123", str(path))
+
+    assert answer["success"] is False
+    assert "Nothing was sent" in answer["message"]
+    assert "create_upload_link" not in answer["message"]
 
 
 def test_the_command_uploads_a_file_with_brackets_in_its_name_and_prints_its_digest(tmp_path, monkeypatch):

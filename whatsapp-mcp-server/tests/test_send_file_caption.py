@@ -1,3 +1,4 @@
+import pathlib
 import socket
 import threading
 
@@ -71,15 +72,55 @@ def test_send_file_empty_caption_omits_message_field(monkeypatch, tmp_path):
     assert "message" not in calls[0]["json"]
 
 
-def test_send_file_missing_file_does_not_call_bridge(monkeypatch, tmp_path):
-    calls = []
-    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **kw: calls.append(1))
+def _same_with_and_without_the_file(tool, path, sha256):
+    path.write_bytes(b"content")
+    name = str(path) if path.is_absolute() else path.name
+    there = tool("12025551234", name, sha256=sha256)
+    path.unlink()
+    assert tool("12025551234", name, sha256=sha256) == there
+    return there
 
-    success, message, _ = whatsapp.send_file("12025551234@s.whatsapp.net", str(tmp_path / "absent.pdf"), "hi")
+
+@pytest.mark.parametrize(
+    ("tool", "name"),
+    [(whatsapp.send_file, "a.pdf"), (whatsapp.send_audio_message, "a.ogg")],
+)
+@pytest.mark.parametrize(("relative", "sha256"), [(False, ""), (True, ""), (False, "not-hex")])
+def test_a_file_the_bridge_judges_is_answered_the_same_whether_or_not_it_exists(
+    tmp_path, monkeypatch, tool, name, relative, sha256
+):
+    def unreachable(*args, **kwargs):
+        raise whatsapp.requests.ConnectTimeout()
+
+    monkeypatch.setattr(whatsapp.requests, "post", unreachable)
+    monkeypatch.chdir(tmp_path)
+    path = pathlib.Path(name) if relative else tmp_path / name
+
+    success, message, _ = _same_with_and_without_the_file(tool, path, sha256)
 
     assert success is False
-    assert message == whatsapp.NOWHERE
-    assert calls == []
+    assert message.startswith("Nothing was sent")
+
+
+@pytest.mark.parametrize(
+    ("relative", "sha256", "said"),
+    [
+        (True, "", 'media_path rejected: media_path must be absolute, got "a.mp3"'),
+        (False, "not-hex", "sha256 must be 64 hex digits and goes with a media_path. Nothing was sent."),
+        (False, "ab" * 31, "sha256 must be 64 hex digits and goes with a media_path. Nothing was sent."),
+    ],
+)
+def test_audio_to_convert_is_refused_for_its_request_before_the_disk_is_looked_at(
+    tmp_path, monkeypatch, relative, sha256, said
+):
+    monkeypatch.setattr(whatsapp.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(whatsapp.audio, "convert_to_opus_ogg_temp", lambda path: pytest.fail("must not convert"))
+    monkeypatch.chdir(tmp_path)
+    path = pathlib.Path("a.mp3") if relative else tmp_path / "a.mp3"
+
+    answer = _same_with_and_without_the_file(whatsapp.send_audio_message, path, sha256)
+
+    assert answer == (False, said, None)
 
 
 @pytest.fixture
@@ -103,8 +144,10 @@ def test_the_digest_is_passed_to_the_bridge_which_gets_longer_than_it_takes_to_a
 def test_a_refused_connection_sent_nothing(media, monkeypatch):
     with socket.socket() as unused:
         unused.bind(("127.0.0.1", 0))
-        monkeypatch.setattr(whatsapp, "WHATSAPP_API_BASE_URL", f"http://127.0.0.1:{unused.getsockname()[1]}/api")
-        success, message, _ = whatsapp.send_file("12025551234", media)
+        port = unused.getsockname()[1]
+    monkeypatch.setattr(whatsapp, "WHATSAPP_API_BASE_URL", f"http://127.0.0.1:{port}/api")
+
+    success, message, _ = whatsapp.send_file("12025551234", media)
 
     assert success is False
     assert message.startswith("Nothing was sent")

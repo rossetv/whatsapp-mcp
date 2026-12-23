@@ -2,8 +2,10 @@ import hashlib
 import json
 import os
 import os.path
+import re
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -1397,7 +1399,10 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> dict[str, Any] | Non
 # The bridge passes both on to the caller as they are, so they are its words too.
 NOWHERE = "media_path is missing or outside the configured media roots"
 MAYBE = "It may have been sent. Do not send it again. Look in list_messages, and ask the user if it is not there."
-_NOT_THE_UPLOAD = "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent."
+_NOT_THE_UPLOAD = (
+    "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent. "
+    "Do not send it without its sha256: make a new link and upload it again."
+)
 
 
 def _post_send(payload: dict[str, Any]) -> tuple[bool, str, str | None]:
@@ -1468,9 +1473,6 @@ def send_file(recipient: str, media_path: str, caption: str = "", sha256: str = 
         if not media_path:
             return False, "Media path must be provided", None
 
-        if not os.path.isfile(media_path):
-            return False, NOWHERE, None
-
         payload = {"recipient": recipient, "media_path": media_path}
         if caption:
             payload["message"] = caption
@@ -1507,16 +1509,27 @@ def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> tup
         if not media_path:
             return False, "Media path must be provided", None
 
-        # Before the disk is looked at, so that this answer says nothing of what is there.
-        if not media_path.endswith(".ogg") and not shutil.which("ffmpeg"):
-            return False, "Converting audio to .ogg needs ffmpeg, which is not installed. Use send_file instead.", None
-
-        if not os.path.isfile(media_path):
-            return False, NOWHERE, None
+        convert = not media_path.endswith(".ogg")
+        if convert:
+            # All before the disk is looked at, so that these answers say nothing of what is there.
+            if not shutil.which("ffmpeg"):
+                return (
+                    False,
+                    "Converting audio to .ogg needs ffmpeg, which is not installed. Use send_file instead.",
+                    None,
+                )
+            # The bridge only sees the converted file, so its checks of the request are made here, in its words.
+            if sha256 and not re.fullmatch(r"[0-9a-fA-F]{64}", sha256):
+                return False, "sha256 must be 64 hex digits and goes with a media_path. Nothing was sent.", None
+            if not os.path.isabs(media_path):
+                quoted = json.dumps(media_path, ensure_ascii=False)
+                return False, f"media_path rejected: media_path must be absolute, got {quoted}", None
+            if not os.path.isfile(media_path):
+                return False, NOWHERE, None
 
         temporary: list[str] = []
         try:
-            if not media_path.endswith(".ogg"):
+            if convert:
                 if sha256:
                     # The bridge only sees the converted file, so check here, on a copy nothing else can change.
                     media_path, digest = _copy_hashing(media_path)
@@ -1527,6 +1540,12 @@ def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> tup
                 try:
                     media_path = audio.convert_to_opus_ogg_temp(media_path)
                     temporary.append(media_path)
+                except subprocess.TimeoutExpired:
+                    return (
+                        False,
+                        f"Nothing was sent: converting the audio took more than {audio.CONVERT_SECONDS} s.",
+                        None,
+                    )
                 except Exception as e:
                     return (
                         False,
@@ -1537,7 +1556,14 @@ def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> tup
             payload = {"recipient": recipient, "media_path": media_path}
             if sha256:
                 payload["sha256"] = sha256
-            return _post_send(payload)
+            success, message, message_id = _post_send(payload)
+            if convert and message == NOWHERE:
+                # The copy was just made, so this is about where it is, not about the file that was asked for.
+                message = (
+                    "The bridge may not send the converted audio: the folder for temporary files is outside "
+                    "its media roots. Nothing was sent."
+                )
+            return success, message, message_id
         finally:
             # Temporary files are made with delete=False; remove them once the
             # bridge has answered so every audio send doesn't leak one.
