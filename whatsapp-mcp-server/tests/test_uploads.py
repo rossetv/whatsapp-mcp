@@ -352,39 +352,52 @@ def test_open_tickets_are_limited_and_make_room_when_they_expire(tmp_path):
     assert len(list(tmp_path.iterdir())) == 1
 
 
-def test_the_sweep_deletes_old_uploads_and_not_what_a_link_points_to(tmp_path):
-    files, outside = tmp_path / "files", tmp_path / "outside"
-    for folder in (files / "old", files / "new", outside):
-        folder.mkdir(parents=True)
-        (folder / "a.jpg").write_bytes(JPEG)
-    (files / "link").symlink_to(outside)
-    (files / "stray").write_bytes(JPEG)
-    (files / "old" / "shut").mkdir()
-    (files / "old" / "shut" / "a.jpg").write_bytes(JPEG)
-    (files / "old" / "shut").chmod(0)
-    old, young = time.time() - 26 * 60, time.time() - 24 * 60
-    os.utime(files / "old", (old, old))
-    os.utime(files / "stray", (old, old))
-    os.utime(files / "new", (young, young))
-    os.utime(files / "link", (old, old), follow_symlinks=False)
-    upload_server.sweep(files)
-    assert sorted(p.name for p in files.iterdir()) == ["new"] and (files / "new" / "a.jpg").exists()
-    assert (outside / "a.jpg").exists()
+def upload_folder(files, digit, age=0.0):
+    """A folder named like an upload's, holding a file, last changed this long ago."""
+    folder = files / (digit * 64)
+    folder.mkdir(mode=0o700)
+    (folder / "a.jpg").write_bytes(JPEG)
+    os.utime(folder, (time.time() - age, time.time() - age))
+    return folder
 
 
-def test_a_restart_clears_what_was_left_and_keeps_used_links_used(tmp_path):
-    tickets, files, outside = tmp_path / "t", tmp_path / "f", tmp_path / "outside"
-    for folder in (tickets, files, outside):
-        folder.mkdir()
+def outside_folder(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
     (outside / "keep.txt").write_text("keep")
     outside.chmod(0o755)
-    used, _ = uploads.create_ticket(tickets, "a.jpg")
-    spoiled, _ = uploads.create_ticket(tickets, "b.jpg")
-    kept = files / uploads.ticket_id(used)
-    kept.mkdir(mode=0o700)
-    (kept / "a.jpg").write_bytes(JPEG)
-    (files / uploads.ticket_id(spoiled)).mkdir(mode=0)
-    (files / ("0" * 64)).mkdir()  # its ticket is gone
+    return outside
+
+
+def test_the_sweep_deletes_old_uploads_and_nothing_of_the_users_own(tmp_path):
+    files, outside = tmp_path / "files", outside_folder(tmp_path)
+    (files / "photos").mkdir(parents=True)
+    (files / "photos" / "a.jpg").write_bytes(JPEG)
+    (files / "notes.txt").write_text("mine")
+    (files / "shortcut").symlink_to(outside)
+    old = time.time() - 26 * 60
+    for name in ("photos", "notes.txt"):
+        os.utime(files / name, (old, old))
+    young = upload_folder(files, "a", age=24 * 60)
+    stale = upload_folder(files, "b", age=26 * 60)
+    (stale / "shut").mkdir()
+    (stale / "shut" / "a.jpg").write_bytes(JPEG)
+    (stale / "shut").chmod(0)
+    os.utime(stale, (old, old))
+    upload_folder(files, "c", age=-3600)
+    (files / ("d" * 64)).write_bytes(JPEG)
+    (files / ("e" * 64)).symlink_to(outside)
+    upload_server.sweep(files)
+    assert sorted(p.name for p in files.iterdir()) == sorted([young.name, "photos", "notes.txt", "shortcut"])
+    assert (files / "photos" / "a.jpg").exists() and (outside / "keep.txt").exists()
+
+
+def test_on_a_mount_of_its_own_only_young_uploads_stay(tmp_path, monkeypatch):
+    files, outside = tmp_path / "files", outside_folder(tmp_path)
+    files.mkdir()
+    young = upload_folder(files, "a", age=24 * 60)
+    upload_folder(files, "b").chmod(0)
+    upload_folder(files, "c", age=-3600)
     (files / "stray").write_bytes(JPEG)
     (files / ("n" * 255)).write_bytes(JPEG)
     (files / "link").symlink_to(outside)
@@ -392,16 +405,58 @@ def test_a_restart_clears_what_was_left_and_keeps_used_links_used(tmp_path):
     (files / "shut" / "inner" / "link").symlink_to(outside)
     (files / "shut" / "inner").chmod(0)
     (files / "shut").chmod(0)
-    (files / "nested" / "inner" / "innermost").mkdir(parents=True)
+    monkeypatch.setattr(os.path, "ismount", lambda path: path == files)
+    upload_server.sweep(files)
+    assert [p.name for p in files.iterdir()] == [young.name]
+    assert (outside / "keep.txt").read_text() == "keep" and outside.stat().st_mode & 0o777 == 0o755
+
+
+def test_a_restart_keeps_an_accepted_file_and_its_link_stays_used(tmp_path):
+    tickets, files, outside = tmp_path / "t", tmp_path / "f", outside_folder(tmp_path)
+    tickets.mkdir()
+    files.mkdir()
+    (files / "notes.txt").write_text("mine")
+    stale = upload_folder(files, "b", age=26 * 60)
     address = Path("/tmp") / f"wa-re-{os.getpid()}.sock"
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    with running(tickets, files, address, tmp_path / "log") as client:
+        accepted = Path(put(client, token, JPEG).json()["media_path"])
     (address / "inner").mkdir(parents=True)
     (address / "inner" / "link").symlink_to(outside)
 
     with running(tickets, files, address, tmp_path / "log") as client:
-        assert [p.name for p in files.iterdir()] == [kept.name]
-        assert (kept / "a.jpg").read_bytes() == JPEG
-        assert put(client, used, JPEG).status_code == 404
-    assert (outside / "keep.txt").read_text() == "keep" and outside.stat().st_mode & 0o777 == 0o755
+        assert put(client, token, JPEG).status_code == 404
+    # The file outlives its link, and the start must not go by the link.
+    (tickets / f"{uploads.ticket_id(token)}.json").unlink()
+    with running(tickets, files, address, tmp_path / "log"):
+        assert accepted.read_bytes() == JPEG
+        assert not stale.exists() and (files / "notes.txt").read_text() == "mine"
+    assert (outside / "keep.txt").read_text() == "keep"
+
+
+def test_a_ticket_that_cannot_be_read_does_not_stop_the_start(tmp_path):
+    tickets, files = tmp_path / "t", tmp_path / "f"
+    tickets.mkdir()
+    files.mkdir()
+    (tickets / f"{'a' * 64}.json").write_text("{")
+    with running(tickets, files, Path("/tmp") / f"wa-br-{os.getpid()}.sock", tmp_path / "log") as client:
+        token, _ = uploads.create_ticket(tickets, "a.jpg")
+        assert put(client, token, JPEG).status_code == 201
+
+
+def test_a_socket_setting_that_names_no_sock_file_stops_the_start_and_deletes_nothing(tmp_path):
+    named = tmp_path / "sock"
+    named.mkdir()
+    (named / "keep.txt").write_text("keep")
+    env = {
+        "PATH": os.environ["PATH"],
+        "WHATSAPP_UPLOAD_TICKETS": str(tmp_path),
+        "WHATSAPP_UPLOAD_FILES": str(tmp_path),
+        "WHATSAPP_UPLOAD_SOCKET": str(named),
+    }
+    process = subprocess.run([sys.executable, str(SERVER)], env=env, capture_output=True, text=True, timeout=10)
+    assert process.returncode and "WHATSAPP_UPLOAD_SOCKET" in process.stderr and ".sock" in process.stderr
+    assert (named / "keep.txt").read_text() == "keep"
 
 
 def test_a_used_ticket_cannot_outlive_the_mark_that_it_was_used():

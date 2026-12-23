@@ -657,8 +657,8 @@ reachable without a login, so run it apart from everything else:
 |---|---|---|
 | `WHATSAPP_UPLOAD_URL` | MCP server | Public address, `https://<host>/upload`. Unset: no tool |
 | `WHATSAPP_UPLOAD_TICKETS` | both | Folder where the MCP server leaves tickets |
-| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS`. **Use it for nothing else**, never the outbox or a folder with files to keep: each start empties it (but for links still open), and anything older than 25 minutes is deleted |
-| `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on |
+| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS`. **Use it for nothing else**, never the outbox. Uploads are deleted after 25 minutes. Where it is a mount of its own, as in a container, everything else in it is deleted too; elsewhere only entries named like uploads (64 hex digits) are |
+| `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on; a file ending in `.sock` |
 
 A file is stored as it came, never opened, never given back, and deleted after
 25 minutes. The check of its type protects the recipient from a mislabelled file; it is

@@ -109,14 +109,8 @@ def read_ticket(directory: Path, token: str) -> str | None:
     """The file name a token is good for, or None when it is good for nothing."""
     if not TOKEN.fullmatch(token):
         return None
-    ticket = open_ticket(directory, ticket_id(token))
-    return ticket and ticket["name"]
-
-
-def open_ticket(directory: Path, identifier: str) -> dict | None:
-    """The ticket with this id, while it can still be used."""
     try:
-        ticket = json.loads((directory / f"{identifier}.json").read_text())
+        ticket = json.loads((directory / f"{ticket_id(token)}.json").read_text())
     except FileNotFoundError:
         return None
-    return ticket if time.time() < ticket["expires"] else None
+    return ticket["name"] if time.time() < ticket["expires"] else None

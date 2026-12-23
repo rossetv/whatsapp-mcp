@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import secrets
 import stat
 import sys
@@ -26,6 +27,7 @@ import uploads
 
 RECEIVE_SECONDS = 5 * 60
 SWEEP_SECONDS = 60
+UPLOAD_FOLDER = re.compile(r"[0-9a-f]{64}")  # uploads.ticket_id
 
 
 class _Refusal(JSONResponse):
@@ -153,24 +155,17 @@ def _remove(path: Path) -> None:
     path.rmdir()
 
 
-def clear(tickets: Path, files: Path) -> None:
-    """Empty the folder of uploads, but for what keeps a link that is still open from a second use."""
-    with contextlib.suppress(OSError):  # not ours to change where somebody else made the folder
-        files.chmod(files.stat().st_mode | stat.S_IRWXU)
-    open_ids = {p.stem for p in tickets.glob("*.json") if uploads.open_ticket(tickets, p.stem)}
-    for entry in files.iterdir():
-        with contextlib.suppress(OSError):
-            mode = entry.lstat().st_mode
-            if not (entry.name in open_ids and stat.S_ISDIR(mode) and mode & stat.S_IRWXU == stat.S_IRWXU):
-                _remove(entry)
-
-
 def sweep(files: Path) -> None:
-    """Delete every upload that is older than uploads.KEEP_SECONDS."""
-    oldest = time.time() - uploads.KEEP_SECONDS
+    """Delete uploads past their time, and on a mount of the folder's own all else too."""
+    # A mount is the receiver's alone; any other folder may hold files somebody wants to keep.
+    mount = os.path.ismount(files)
     for entry in files.iterdir():
         with contextlib.suppress(OSError):
-            if entry.lstat().st_mtime < oldest:
+            named = UPLOAD_FOLDER.fullmatch(entry.name)
+            info = entry.lstat()
+            sound = named and stat.S_ISDIR(info.st_mode) and info.st_mode & stat.S_IRWXU == stat.S_IRWXU
+            # Kept longer than a link lives, so that the folder of a used one stops a second use.
+            if not (sound and 0 <= time.time() - info.st_mtime <= uploads.KEEP_SECONDS) and (named or mount):
                 _remove(entry)
 
 
@@ -182,7 +177,9 @@ def create_app(tickets: Path, files: Path) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(_: Starlette):
-        clear(tickets, files)
+        with contextlib.suppress(OSError):  # not ours to change where somebody else made the folder
+            files.chmod(files.stat().st_mode | stat.S_IRWXU)
+        sweep(files)
         sweeper = asyncio.create_task(keep_sweeping())
         yield
         sweeper.cancel()
@@ -195,6 +192,9 @@ def create_app(tickets: Path, files: Path) -> Starlette:
 
 if __name__ == "__main__":
     address = Path(os.environ["WHATSAPP_UPLOAD_SOCKET"])
+    # Whatever lies there is deleted, so a folder named by mistake must not get that far.
+    if not address.name.endswith(".sock"):
+        sys.exit("WHATSAPP_UPLOAD_SOCKET must name a file ending in .sock, such as /sock/upload.sock")
     with contextlib.suppress(FileNotFoundError):
         _remove(address)
     uvicorn.run(
