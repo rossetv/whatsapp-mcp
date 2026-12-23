@@ -129,6 +129,18 @@ async def test_two_calls_at_once_with_one_id_each_get_their_own_answer(server):
     assert [answer["structuredContent"]["message_id"] for answer in answers] == ["id of one", "id of two"]
 
 
+async def test_an_idle_connection_is_still_there_for_the_next_call(server):
+    # A proxy that sends a call just as the server closes the connection sees it cut off. uvicorn closes after 5 seconds.
+    async with httpx.AsyncClient(limits=httpx.Limits(keepalive_expiry=60)) as client:
+        body = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        connections = []
+        for idle in (5.5, 0):
+            response = await client.post(server, json=body, headers=HEADERS)
+            connections.append(response.extensions["network_stream"].get_extra_info("client_addr"))
+            await asyncio.sleep(idle)
+    assert connections[0] == connections[1]
+
+
 @pytest.fixture
 def stalled_download():
     """The bridge holds every download until the test ends it."""

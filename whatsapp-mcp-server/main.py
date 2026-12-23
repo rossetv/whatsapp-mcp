@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import anyio
+import uvicorn
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
@@ -790,6 +791,22 @@ def _transcribe_audio(message_id: str, chat_jid: str, force: bool) -> dict[str, 
     }
 
 
+# Longer than proxies keep an idle connection. uvicorn's 5 seconds cut off a call that a proxy sent at that moment.
+_KEEP_ALIVE_SECONDS = 20 * 60
+
+
+async def _serve_http() -> None:
+    """Serve http as mcp.run does, which has no setting for how long an idle connection is kept."""
+    config = uvicorn.Config(
+        mcp.streamable_http_app(),
+        host=mcp.settings.host,
+        port=mcp.settings.port,
+        log_level=mcp.settings.log_level.lower(),
+        timeout_keep_alive=_KEEP_ALIVE_SECONDS,
+    )
+    await uvicorn.Server(config).serve()
+
+
 def shutdown_handler(signum, frame):
     """Handle shutdown signals gracefully to prevent zombie processes."""
     sys.exit(0)
@@ -821,4 +838,7 @@ if __name__ == "__main__":
 
     if transport == "stdio":
         install_stdio_parent_watchdog("WHATSAPP_PARENT_WATCHDOG_S", parent_pid=parent_pid)
-    mcp.run(transport=transport)
+    if transport == "streamable-http":
+        anyio.run(_serve_http)
+    else:
+        mcp.run(transport=transport)
