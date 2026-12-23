@@ -15,6 +15,8 @@ import unicodedata
 from pathlib import Path
 
 TICKET_SECONDS = 15 * 60
+# Longer than a ticket lives: the folder a used ticket leaves behind is what stops a second use.
+KEEP_SECONDS = 25 * 60
 MAX_LIVE_TICKETS = 50  # used ones count until they expire
 MAX_BYTES = 32 * 1024 * 1024
 MAX_STEM_BYTES = 100

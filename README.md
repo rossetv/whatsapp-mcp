@@ -352,7 +352,7 @@ Returns `message_id` (`null` if the send failed).
 
 The bridge only reads files inside configured media roots. By default this is
 `~/.local/share/whatsapp-mcp/outbox`; set `WHATSAPP_MEDIA_ROOTS` to allow
-additional absolute directories.
+additional absolute directories. Files over 64 MB are refused.
 
 For documents, recipients receive only the filename portion of `file_path`;
 parent directories are not exposed.
@@ -655,10 +655,12 @@ reachable without a login, so run it apart from everything else:
 | `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS` |
 | `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on |
 
-A file is stored as it came, never opened, never given back, and deleted after an
-hour. The check of its type protects the recipient from a mislabelled file; it is
-not a virus scan. When a client asks you to approve `send_file`, it shows the
-recipient and the name but not the content: approve only a file you asked for.
+A file is stored as it came, never opened, never given back, and deleted after
+25 minutes. The check of its type protects the recipient from a mislabelled file; it is
+not a virus scan. Both processes log a short hash of each link, never the link
+itself or the file's name, so a link can be matched to its upload. When a client
+asks you to approve `send_file`, it shows the recipient and the name but not the
+content: approve only a file you asked for.
 
 ### Connection status and phone linking
 

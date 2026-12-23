@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -22,8 +23,6 @@ from starlette.routing import Route
 
 import uploads
 
-# Longer than a ticket lives: the folder a used ticket leaves behind is what stops a second use.
-KEEP_SECONDS = 60 * 60
 RECEIVE_SECONDS = 5 * 60
 SWEEP_SECONDS = 60
 
@@ -40,6 +39,7 @@ async def _receive(request: Request, partial: Path) -> tuple[bytes, int, str]:
         async with asyncio.timeout(RECEIVE_SECONDS):
             async for chunk in request.stream():
                 size += len(chunk)
+                request.state.received = size
                 if size > uploads.MAX_BYTES:
                     raise OverflowError
                 head += chunk[: uploads.HEAD_BYTES - len(head)]
@@ -59,33 +59,49 @@ async def upload(request: Request) -> JSONResponse:
     if name is None:
         return unknown
     folder = files / uploads.ticket_id(token)
+    request.state.received = 0
+
+    def log(outcome: str) -> None:
+        # The hash's start matches the line to the link; never the token, the name or the content.
+        link = uploads.ticket_id(token)[:12]
+        print(f"upload {link}: {outcome}, {request.state.received} bytes", file=sys.stderr, flush=True)
+
+    def refuse(status: int, outcome: str, reason: str) -> JSONResponse:
+        log(outcome)
+        return _refuse(status, reason)
+
+    wait = uploads.KEEP_SECONDS // 60
+    no_room = (507, "no space", f"There is no room for the file now. Create a new link in {wait} minutes.")
+    partial = folder / ".partial"
+    limit = uploads.MAX_BYTES >> 20
     try:
         folder.mkdir(mode=0o700)
     except FileExistsError:
         return unknown
-
-    partial = folder / ".partial"
-    limit = uploads.MAX_BYTES >> 20
+    except OSError:
+        return refuse(*no_room)
     try:
         head, size, digest = await _receive(request, partial)
         final = folder / uploads.checked_name(name, head)
         partial.rename(final)
     except uploads.UploadError as exc:
-        return _refuse(415, f"{exc} The link is used up; create a new one.")
+        return refuse(415, "refused type", f"{exc} The link is used up; create a new one.")
     except OverflowError:
-        return _refuse(413, f"The file is larger than {limit} MB. The link is used up; create a new one.")
+        reason = f"The file is larger than {limit} MB. The link is used up; create a new one."
+        return refuse(413, "too large", reason)
     except (TimeoutError, ClientDisconnect):
-        return _refuse(408, "The upload did not finish. Create a new link.")
+        return refuse(408, "cut off or timed out", "The upload did not finish. Create a new link.")
     except OSError:
-        return _refuse(507, "There is no room for the file now. Try again in an hour.")
+        return refuse(*no_room)
     finally:
         partial.unlink(missing_ok=True)
+    log("accepted")
     return JSONResponse({"media_path": str(final), "bytes": size, "sha256": digest}, status_code=201)
 
 
 def sweep(files: Path) -> None:
-    """Delete every upload that is older than KEEP_SECONDS."""
-    oldest = time.time() - KEEP_SECONDS
+    """Delete every upload that is older than uploads.KEEP_SECONDS."""
+    oldest = time.time() - uploads.KEEP_SECONDS
     for folder in files.iterdir():
         with contextlib.suppress(OSError):
             if folder.lstat().st_mtime < oldest:
@@ -119,7 +135,9 @@ if __name__ == "__main__":
         ws="none",
         access_log=False,
         server_header=False,
-        limit_concurrency=16,
+        # Room for many uploads at once within 256 MB, with up to 128 MB of files kept in memory.
+        limit_concurrency=64,
         timeout_keep_alive=5,
-        log_level="warning",
+        # Errors and the upload lines only.
+        log_level="error",
     )

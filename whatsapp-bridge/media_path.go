@@ -33,7 +33,9 @@ import (
 const defaultOutboxSubpath = ".local/share/whatsapp-mcp/outbox"
 
 // maxMediaBytes bounds what one send holds in memory; a sparse file can claim any size.
-const maxMediaBytes = 512 << 20
+const maxMediaBytes = 64 << 20
+
+var errMediaTooLarge = fmt.Errorf("media file is larger than the %d MB limit for sending", maxMediaBytes>>20)
 
 // resolveMediaRoots returns the list of allowed absolute root directories
 // for outbound media. Roots are resolved via filepath.EvalSymlinks where
@@ -163,11 +165,23 @@ func readMediaFile(resolved string, allowedRoots []string) ([]byte, error) {
 			return nil, errors.New("media file is not a regular file")
 		}
 		if info.Size() > maxMediaBytes {
-			return nil, fmt.Errorf("media file is larger than %d MB", maxMediaBytes>>20)
+			return nil, errMediaTooLarge
 		}
-		return io.ReadAll(io.LimitReader(file, maxMediaBytes))
+		return readWithinLimit(file)
 	}
 	return nil, errors.New("media file is outside the configured media roots")
+}
+
+// readWithinLimit reads one byte past the limit, so a file that grew is refused, not cut short.
+func readWithinLimit(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxMediaBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxMediaBytes {
+		return nil, errMediaTooLarge
+	}
+	return data, nil
 }
 
 // pathHasPrefix returns true when child is the same path as parent, or a

@@ -481,7 +481,19 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
 
     # Call the whatsapp_send_file function
     success, status_message, message_id = whatsapp_send_file(recipient, media_path, caption)
+    if not success:
+        status_message += _upload_again_hint(media_path)
     return {"success": success, "message": status_message, "message_id": message_id}
+
+
+def _upload_again_hint(media_path: str) -> str:
+    """What to add to a failed send when the file may have been an upload that is now deleted."""
+    if not os.getenv("WHATSAPP_UPLOAD_URL") or os.path.isfile(media_path):
+        return ""
+    return (
+        f". An uploaded file is deleted after {uploads.KEEP_SECONDS // 60} minutes: if this was one, make a "
+        "new link with create_upload_link, upload the file again and send the media_path it answers with."
+    )
 
 
 def create_upload_link(filename: str) -> dict[str, Any]:
@@ -501,6 +513,8 @@ def create_upload_link(filename: str) -> dict[str, Any]:
         token, expires = uploads.create_ticket(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), filename)
     except uploads.UploadError as exc:
         return {"success": False, "message": str(exc)}
+    # The receiver logs the same digits, so a link can be matched to its use. stdout is the protocol's on stdio.
+    print(f"Upload link created: {uploads.ticket_id(token)[:12]}", file=sys.stderr, flush=True)
     url = os.environ["WHATSAPP_UPLOAD_URL"]
     return {
         "success": True,
@@ -508,7 +522,8 @@ def create_upload_link(filename: str) -> dict[str, Any]:
         "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
         "message": (
             "Replace FILE with the file's path and run the command once. It answers with the media_path for "
-            f"send_file. One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after an hour. If the "
+            f"send_file. One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after "
+            f"{uploads.KEEP_SECONDS // 60} minutes. If the "
             "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
             "Additional allowed domains."
         ),
@@ -542,6 +557,8 @@ def send_audio_message(recipient: str, media_path: str) -> dict[str, Any]:
         or an older bridge); pass message_id to get_message_status to track delivery
     """
     success, status_message, message_id = whatsapp_audio_voice_message(recipient, media_path)
+    if not success:
+        status_message += _upload_again_hint(media_path)
     return {"success": success, "message": status_message, "message_id": message_id}
 
 
