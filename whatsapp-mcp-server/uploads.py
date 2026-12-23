@@ -65,7 +65,8 @@ def checked_name(name: str, head: bytes) -> str:
     if extension == ".pdf":
         matches = head.startswith(b"%PDF-")
     elif extension == ".ogg":
-        matches = head.startswith(b"OggS")
+        # An Opus stream's first Ogg page holds only its OpusHead, so the offset is fixed.
+        matches = head.startswith(b"OggS") and head[28:36] == b"OpusHead"
     elif extension in _VIDEOS:
         matches = head[4:8] == b"ftyp"
     elif extension in _OFFICE:
@@ -73,7 +74,8 @@ def checked_name(name: str, head: bytes) -> str:
     else:
         matches = extension in _TEXT and b"\0" not in head
     if not matches:
-        raise UploadError(f"The file's content is not {extension[1:]}.")
+        kind = "Ogg Opus" if extension == ".ogg" else extension[1:]
+        raise UploadError(f"The file's content is not {kind}.")
     return name
 
 

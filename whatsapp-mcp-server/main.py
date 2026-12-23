@@ -551,6 +551,7 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     to send_file, with the sha256 the command's sha256sum printed (not the answer's),
     so that only your file is sent. Uploading sends nothing by itself. Make one link for each file.
     A picture must be a JPEG or PNG: convert WebP, HEIC or GIF first.
+    An .ogg file must be Ogg Opus.
 
     Args:
         filename: The file's name with its extension, as the recipient should see it

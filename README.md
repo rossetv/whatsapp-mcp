@@ -371,7 +371,7 @@ uploads it, once, within 15 minutes; the answer holds the `media_path` for
 **Parameters:**
 
 - `filename` (required): The name the recipient sees. Accepted: JPEG, PNG, PDF,
-  MP4, MOV, OGG, DOCX, XLSX, PPTX, TXT and CSV, up to 32 MB
+  MP4, MOV, OGG (Opus), DOCX, XLSX, PPTX, TXT and CSV, up to 32 MB
 
 #### `send_audio_message`
 
