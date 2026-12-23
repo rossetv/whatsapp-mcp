@@ -135,8 +135,9 @@ if __name__ == "__main__":
         ws="none",
         access_log=False,
         server_header=False,
-        limit_concurrency=16,
+        # Room for many uploads at once within 256 MB, with up to 128 MB of files kept in memory.
+        limit_concurrency=64,
         timeout_keep_alive=5,
-        # uvicorn warns about bad requests, so a flood of them would push the real lines out of the log.
+        # The log holds only the upload lines.
         log_level="error",
     )

@@ -162,6 +162,27 @@ def test_an_upload_that_breaks_off_leaves_nothing(server):
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: cut off or timed out, {len(JPEG)} bytes"]
 
 
+def test_another_upload_gets_in_while_many_are_in_progress(server):
+    client, tickets, files = server
+    before = stored(files)
+    in_progress = []
+    try:
+        for _ in range(40):
+            token, _ = uploads.create_ticket(tickets, "open.jpg")
+            connection = socket.socket(socket.AF_UNIX)
+            in_progress.append(connection)
+            connection.connect(client.socket_path)
+            head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
+            connection.sendall(head.encode() + JPEG)
+        wait_for(lambda: len(stored(files)) == len(before) + len(in_progress))
+        token, _ = uploads.create_ticket(tickets, "another.jpg")
+        assert put(client, token, JPEG).status_code == 201
+    finally:
+        for connection in in_progress:
+            connection.close()
+    wait_for(lambda: len(stored(files)) == len(before) + 1)
+
+
 async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(upload_server, "RECEIVE_SECONDS", 0.1)
     tickets, files = tmp_path / "t", tmp_path / "f"
