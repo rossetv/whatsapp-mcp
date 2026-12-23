@@ -185,6 +185,9 @@ func renderPreview(data []byte, limit int) (preview []byte, err error) {
 	if err != nil {
 		return nil, errPreviewDamaged
 	}
+	if format == "webp" {
+		widenColours(picture)
+	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, shrinkOnWhite(picture, canvas.Sub(at), limit), &jpeg.Options{Quality: previewQuality}); err != nil {
 		return nil, err
@@ -229,6 +232,31 @@ func firstWebPFrame(data []byte, canvas image.Rectangle) (still io.Reader, at im
 		return io.MultiReader(bytes.NewReader(header), bytes.NewReader(frame)), at, nil
 	}
 	return nil, image.Point{}, errPreviewDamaged
+}
+
+// widenColours corrects a lossy WebP, which keeps brightness in 16 to 235 and colour in 16 to 240: Go takes
+// all such pictures for a JPEG's, where both go from 0 to 255, and would show white as grey.
+func widenColours(picture image.Image) {
+	var planes *image.YCbCr
+	switch lossy := picture.(type) {
+	case *image.YCbCr:
+		planes = lossy
+	case *image.NYCbCrA:
+		planes = &lossy.YCbCr
+	default:
+		return
+	}
+	var brightness, colour [256]uint8
+	for i := range 256 {
+		brightness[i] = uint8(min(255, max(0, i-16)*255/219))
+		colour[i] = uint8(min(255, max(0, 128+(i-128)*255/224)))
+	}
+	for i, value := range planes.Y {
+		planes.Y[i] = brightness[value]
+	}
+	for i := range planes.Cb {
+		planes.Cb[i], planes.Cr[i] = colour[planes.Cb[i]], colour[planes.Cr[i]]
+	}
 }
 
 // previewCost returns the most bytes that decoding holds for each pixel, never

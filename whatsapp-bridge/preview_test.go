@@ -158,6 +158,11 @@ func TestPreviewIsNeverLargerThanAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	blackAndWhite, err := hex.DecodeString("524946463a00000057454250565038202e0000003003009d012a400020003eb550a14ba724a321ac0800e016896900005c19a212cd0000fef5e4fcff48ea10000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	black := color.RGBA{A: 0xff}
 	red, blue, white, grey := color.RGBA{0xff, 0, 0, 0xff}, color.RGBA{0, 0, 0xff, 0xff}, color.RGBA{0xff, 0xff, 0xff, 0xff}, color.RGBA{0x80, 0x80, 0x80, 0xff}
 	for _, tc := range []struct {
 		name         string
@@ -172,6 +177,7 @@ func TestPreviewIsNeverLargerThanAsked(t *testing.T) {
 		{"transparent PNG", encoded(t, func(w io.Writer) error { return png.Encode(w, halves(900, 300, true)) }), 256, 256, 85, red, white},
 		{"GIF", encoded(t, func(w io.Writer) error { return gif.Encode(w, halves(600, 600, false), nil) }), 100, 100, 100, red, blue},
 		{"transparent WebP", clearWebP, 256, 256, 128, white, white},
+		{"lossy WebP", blackAndWhite, 32, 32, 16, black, white},
 		{"a small picture", encoded(t, func(w io.Writer) error { return png.Encode(w, halves(40, 20, false)) }), 2048, 40, 20, red, blue},
 		{"a thin picture", encoded(t, func(w io.Writer) error { return png.Encode(w, halves(3000, 1, false)) }), 256, 256, 1, red, blue},
 		{"a phone photo of 50 megapixels", greyJPEG(8192, 6144, 1, false), 1024, 1024, 768, grey, grey},
