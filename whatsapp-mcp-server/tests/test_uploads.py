@@ -345,12 +345,13 @@ def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("uploads_on", [True, False])
-def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, uploads_on):
+@pytest.mark.parametrize("tool", [main.send_file, main.send_audio_message])
+def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, tool, uploads_on):
     if uploads_on:
         monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
     else:
         monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
-    answer = main.send_file("123", str(tmp_path / "gone.jpg"))
+    answer = tool("123", str(tmp_path / "gone.jpg"))
     assert answer["success"] is False
     assert ("create_upload_link" in answer["message"]) is uploads_on
 

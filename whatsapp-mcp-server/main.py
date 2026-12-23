@@ -481,12 +481,19 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
 
     # Call the whatsapp_send_file function
     success, status_message, message_id = whatsapp_send_file(recipient, media_path, caption)
-    if not success and os.getenv("WHATSAPP_UPLOAD_URL") and not os.path.isfile(media_path):
-        status_message += (
-            f". An uploaded file is deleted after {uploads.KEEP_SECONDS // 60} minutes: if this was one, make a "
-            "new link with create_upload_link, upload the file again and send the media_path it answers with."
-        )
+    if not success:
+        status_message += _upload_again_hint(media_path)
     return {"success": success, "message": status_message, "message_id": message_id}
+
+
+def _upload_again_hint(media_path: str) -> str:
+    """What to add to a failed send when the file may have been an upload that is now deleted."""
+    if not os.getenv("WHATSAPP_UPLOAD_URL") or os.path.isfile(media_path):
+        return ""
+    return (
+        f". An uploaded file is deleted after {uploads.KEEP_SECONDS // 60} minutes: if this was one, make a "
+        "new link with create_upload_link, upload the file again and send the media_path it answers with."
+    )
 
 
 def create_upload_link(filename: str) -> dict[str, Any]:
@@ -550,6 +557,8 @@ def send_audio_message(recipient: str, media_path: str) -> dict[str, Any]:
         or an older bridge); pass message_id to get_message_status to track delivery
     """
     success, status_message, message_id = whatsapp_audio_voice_message(recipient, media_path)
+    if not success:
+        status_message += _upload_again_hint(media_path)
     return {"success": success, "message": status_message, "message_id": message_id}
 
 
