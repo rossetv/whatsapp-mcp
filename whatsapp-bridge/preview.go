@@ -1,0 +1,303 @@
+package main
+
+// Pictures shrunk by the bridge itself, for an MCP server without ffmpeg.
+//
+// Anybody may send a picture, and this process holds the WhatsApp session, so
+// what a picture costs is worked out from its headers before it is decoded.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	_ "image/gif" // registers the decoder
+	"image/jpeg"
+	_ "image/png" // registers the decoder
+	"io"
+	"net/http"
+	"os"
+	"runtime/debug"
+
+	"go.mau.fi/whatsmeow"
+	_ "golang.org/x/image/webp" // registers the decoder
+)
+
+const (
+	maxPreviewDimension = 2048
+	maxPreviewFileBytes = 32 << 20
+	// maxPreviewMemory leaves most of a 1 GB container to the session: 67 megapixels at 4 bytes each.
+	maxPreviewMemory = 256 << 20
+	// maxPreviewScans is well above the ten or so of a real progressive JPEG.
+	maxPreviewScans = 30
+	previewQuality  = 85
+)
+
+var (
+	errPreviewFormat  = errors.New("this is not a JPEG, PNG, GIF or WebP picture")
+	errPreviewDamaged = errors.New("the picture is damaged or of a kind that cannot be read")
+	errPreviewBytes   = fmt.Errorf("the picture's file is larger than the %d MB limit", maxPreviewFileBytes>>20)
+	errPreviewScans   = fmt.Errorf("the picture is a JPEG with more than %d scans", maxPreviewScans)
+)
+
+// previewSlot lets one picture be decoded at a time.
+var previewSlot = make(chan struct{}, 1)
+
+// PreviewRequest is the body of POST /api/preview.
+type PreviewRequest struct {
+	MessageID    string `json:"message_id"`
+	ChatJID      string `json:"chat_jid"`
+	MaxDimension int    `json:"max_dimension"`
+}
+
+// registerPreviewEndpoint wires POST /api/preview onto an existing mux. It answers
+// a JPEG, or a DownloadMediaResponse that says why there is none.
+func registerPreviewEndpoint(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc, client *whatsmeow.Client, messageStore *MessageStore) {
+	mux.HandleFunc("/api/preview", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		refuse := func(status int, message string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(DownloadMediaResponse{Message: message})
+		}
+
+		var req PreviewRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			refuse(http.StatusBadRequest, "Invalid request format")
+			return
+		}
+		if req.MessageID == "" || req.ChatJID == "" {
+			refuse(http.StatusBadRequest, "Message ID and Chat JID are required")
+			return
+		}
+		if req.MaxDimension < 1 || req.MaxDimension > maxPreviewDimension {
+			refuse(http.StatusBadRequest, fmt.Sprintf("max_dimension must be from 1 to %d", maxPreviewDimension))
+			return
+		}
+
+		_, _, _, path, err := downloadMedia(client, messageStore, req.MessageID, req.ChatJID)
+		if err != nil {
+			refuse(http.StatusInternalServerError, fmt.Sprintf("Failed to download media: %v", err))
+			return
+		}
+		preview, err := previewFile(r.Context(), path, req.MaxDimension)
+		if err != nil {
+			refuse(http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(preview)
+	}))
+}
+
+// previewFile returns the picture at path as a JPEG whose longer side is at most limit.
+func previewFile(ctx context.Context, path string, limit int) ([]byte, error) {
+	select {
+	case previewSlot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() {
+		debug.FreeOSMemory() // or the next picture would come on top of this one
+		<-previewSlot
+	}()
+
+	data, err := readPreviewFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return renderPreview(data, limit)
+}
+
+func readPreviewFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("the picture's file cannot be opened")
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.New("the picture's file cannot be read")
+	}
+	if info.Size() > maxPreviewFileBytes {
+		return nil, errPreviewBytes
+	}
+	data := make([]byte, info.Size())
+	if _, err := io.ReadFull(file, data); err != nil {
+		return nil, errors.New("the picture's file cannot be read")
+	}
+	return data, nil
+}
+
+func renderPreview(data []byte, limit int) (preview []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			preview, err = nil, errPreviewDamaged
+		}
+	}()
+
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if errors.Is(err, image.ErrFormat) {
+		return nil, errPreviewFormat
+	}
+	if err != nil || config.Width < 1 || config.Height < 1 {
+		return nil, errPreviewDamaged
+	}
+	perPixel, scans := previewCost(format, config.ColorModel, data)
+	if scans > maxPreviewScans {
+		return nil, errPreviewScans
+	}
+	// Divided, since the product of sizes that a header claims can overflow.
+	if config.Width > maxPreviewMemory/perPixel/config.Height {
+		return nil, fmt.Errorf("the picture is too large: %d x %d pixels, and the limit for its kind is %d megapixels",
+			config.Width, config.Height, maxPreviewMemory/perPixel/1_000_000)
+	}
+
+	picture, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, errPreviewDamaged
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, shrinkOnWhite(picture, limit), &jpeg.Options{Quality: previewQuality}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// previewCost returns the most bytes that decoding holds for each pixel, never
+// less than 4 so that the memory limit also bounds the time, and a JPEG's scans.
+func previewCost(format string, model color.Model, data []byte) (perPixel, scans int) {
+	switch format {
+	case "jpeg":
+		return jpegCost(data)
+	case "gif":
+		return 4, 0
+	case "png":
+		// Twice the picture, since an interlaced one is decoded in parts and then merged.
+		switch model {
+		case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
+			return 16, 0
+		}
+		return 8, 0
+	}
+	// Lossless WebP can hold two copies of 4 bytes.
+	return 8, 0
+}
+
+// jpegCost walks a JPEG's markers in the way image/jpeg does. The decoder goes over
+// the whole picture again for each scan, and a progressive JPEG keeps 4 bytes for
+// every sample of every component until the last one.
+func jpegCost(data []byte) (perPixel, scans int) {
+	perPixel = 4
+	converted := false // RGB and CMYK are copied into a second picture
+walk:
+	for i := 2; i+3 < len(data); {
+		marker := data[i+1]
+		switch {
+		case data[i] != 0xff || marker == 0xff:
+			i++
+			continue
+		case marker == 0x00 || marker >= 0xd0 && marker <= 0xd7: // no length follows
+			i += 2
+			continue
+		}
+		size := int(data[i+2])<<8 | int(data[i+3])
+		if marker == 0xd9 || size < 2 {
+			break walk
+		}
+		segment := data[i+4 : max(i+4, min(i+2+size, len(data)))]
+		switch marker {
+		case 0xc0, 0xc1, 0xc2:
+			if len(segment) < 6 || len(segment) < 6+3*int(segment[5]) {
+				break walk
+			}
+			var ids []byte
+			samples, across, down := 0, 1, 1
+			for part := segment[6 : 6+3*int(segment[5])]; len(part) > 0; part = part[3:] {
+				h, v := int(part[1]>>4), int(part[1]&15)
+				ids = append(ids, part[0])
+				samples += h * v
+				across, down = max(across, h), max(down, v)
+			}
+			converted = converted || len(ids) == 4 || string(ids) == "RGB"
+			if marker == 0xc2 {
+				perPixel = max(perPixel, 4+(4*samples+across*down-1)/(across*down))
+			}
+		case 0xda:
+			scans++
+		case 0xee:
+			converted = converted || len(segment) >= 12 && string(segment[:5]) == "Adobe" && segment[11] == 0
+		}
+		i += 2 + size
+	}
+	if converted {
+		perPixel += 4
+	}
+	return perPixel, scans
+}
+
+// shrinkOnWhite draws src on white, its longer side at most limit, each new pixel the
+// average of what it covers. It goes row by row, because the scalers in x/image/draw
+// hold 32 bytes for every source row and new column: 400 MB for a large photo.
+func shrinkOnWhite(src image.Image, limit int) *image.RGBA {
+	from := src.Bounds()
+	fromW, fromH := from.Dx(), from.Dy()
+	w, h := fromW, fromH
+	if longer := max(w, h); longer > limit {
+		w, h = max(1, w*limit/longer), max(1, h*limit/longer)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	row := image.NewRGBA(image.Rect(0, 0, fromW, 1))
+	across := make([]uint64, 3*w) // the source row, shrunk to the new width
+	sums := make([]uint64, 3*w)   // the new row so far
+	area := uint64(fromW) * uint64(fromH)
+
+	y, roomY := 0, fromH
+	for fromY := range fromH {
+		draw.Draw(row, row.Rect, image.White, image.Point{}, draw.Src)
+		draw.Draw(row, row.Rect, src, from.Min.Add(image.Pt(0, fromY)), draw.Over)
+
+		clear(across)
+		x, roomX := 0, fromW
+		for fromX := range fromW {
+			pixel := row.Pix[4*fromX : 4*fromX+3]
+			for rest := w; rest > 0; {
+				part := min(rest, roomX)
+				across[3*x] += uint64(pixel[0]) * uint64(part)
+				across[3*x+1] += uint64(pixel[1]) * uint64(part)
+				across[3*x+2] += uint64(pixel[2]) * uint64(part)
+				rest, roomX = rest-part, roomX-part
+				if roomX == 0 {
+					x, roomX = x+1, fromW
+				}
+			}
+		}
+
+		for rest := h; rest > 0; {
+			part := min(rest, roomY)
+			for i, sum := range across {
+				sums[i] += sum * uint64(part)
+			}
+			rest, roomY = rest-part, roomY-part
+			if roomY == 0 {
+				for x := range w {
+					pixel := dst.Pix[y*dst.Stride+4*x:]
+					for c := range 3 {
+						pixel[c] = uint8((sums[3*x+c] + area/2) / area)
+					}
+					pixel[3] = 0xff
+				}
+				clear(sums)
+				y, roomY = y+1, fromH
+			}
+		}
+	}
+	return dst
+}

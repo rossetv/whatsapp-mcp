@@ -17,9 +17,12 @@ curl http://127.0.0.1:8080/api/health \
 | `POST /mark-read` | `message_ids`, `chat_jid`, `sender_jid` | Marks messages as read |
 | `POST /typing` | `recipient`, `is_typing` | Shows or hides "typing…" |
 | `POST /download` | `message_id`, `chat_jid` | Saves an attachment and gives its path |
+| `POST /preview` | `message_id`, `chat_jid`, `max_dimension` | Gives a picture as a JPEG, its longer side at most `max_dimension` pixels (1 to 2048) |
 | `POST /history` | `chat_jid`, `count` | Asks for [older messages](history.md) |
 
 `state` is `connected`, `connecting`, `pairing`, `disconnected`, `logged_out`, `outdated` or `error`. Treat the QR code as a password while it lasts.
+
+`/preview` reads JPEG, PNG, GIF and WebP files of up to 32 MB. A JPEG may have 67 megapixels, but about 26 if it is progressive; a PNG or WebP may have 33.
 
 ## Webhooks
 
