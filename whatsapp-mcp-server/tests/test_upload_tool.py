@@ -67,7 +67,7 @@ async def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch
         monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
     else:
         monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
-    answer = await tool("123", str(tmp_path / UPLOADED / "gone.jpg"))
+    answer = await tool("123", str(tmp_path / UPLOADED / "gone.ogg"))
     assert answer["success"] is False
     assert ("create_upload_link" in answer["message"]) is uploads_on
 

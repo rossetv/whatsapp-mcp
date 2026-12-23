@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import os.path
+import shutil
 import sqlite3
 import tempfile
 from dataclasses import dataclass
@@ -1505,6 +1506,10 @@ def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> tup
 
         if not media_path:
             return False, "Media path must be provided", None
+
+        # Before the disk is looked at, so that this answer says nothing of what is there.
+        if not media_path.endswith(".ogg") and not shutil.which("ffmpeg"):
+            return False, "Converting audio to .ogg needs ffmpeg, which is not installed. Use send_file instead.", None
 
         if not os.path.isfile(media_path):
             return False, NOWHERE, None

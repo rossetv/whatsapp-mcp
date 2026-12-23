@@ -20,6 +20,12 @@ class _Resp:
         return self._payload
 
 
+@pytest.fixture(autouse=True)
+def ffmpeg_installed(monkeypatch):
+    # The conversion is faked, so these tests must not depend on the machine having it.
+    monkeypatch.setattr(whatsapp.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+
 @pytest.mark.parametrize(("status_code", "expected_success"), [(200, True), (500, False)])
 def test_send_audio_removes_converted_temp_file(tmp_path, monkeypatch, status_code, expected_success):
     src = tmp_path / "voice.mp3"
@@ -132,3 +138,17 @@ def test_an_ogg_is_checked_by_the_bridge(tmp_path, monkeypatch):
 @pytest.mark.parametrize("name", ["gone.ogg", "gone.mp3"])
 def test_a_missing_audio_file_is_not_told_apart_from_one_out_of_reach(tmp_path, name):
     assert whatsapp.send_audio_message("12025551234", str(tmp_path / name)) == (False, whatsapp.NOWHERE, None)
+
+
+def test_without_ffmpeg_the_answer_does_not_depend_on_the_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(whatsapp.shutil, "which", lambda name: None)
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: pytest.fail("must not send"))
+    src = tmp_path / "voice.mp3"
+    src.write_bytes(b"mp3")
+
+    there = whatsapp.send_audio_message("12025551234", str(src), "0" * 64)
+    src.unlink()
+
+    assert whatsapp.send_audio_message("12025551234", str(src), "0" * 64) == there
+    assert there[0] is False
+    assert "ffmpeg" in there[1]
