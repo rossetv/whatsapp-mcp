@@ -389,7 +389,11 @@ async def _send_in_turn(send: Callable[..., tuple[bool, str, str | None]], *args
             await _send_turn.acquire()
     except TimeoutError:
         busy = "Another file is still being sent. Nothing was sent; try again in a minute."
-        return False, f"{busy} If it is the same file, look in list_messages first.", None
+        return (
+            False,
+            f"{busy} If it is the same file, it may be on its way: do not send it again without asking the user.",
+            None,
+        )
     try:
         return await _off_loop(send, *args)
     finally:
@@ -407,7 +411,8 @@ async def send_message(
 ) -> dict[str, Any]:
     """Send a WhatsApp message to a person or group. For group chats use the JID.
 
-    If the call times out or is cancelled, the message may have gone: look in list_messages before sending it again.
+    If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
+    the send has ended: if it is not there, ask the user before sending it again.
 
     Args:
         recipient: The recipient - either a phone number with country code but no + or other symbols,
@@ -498,7 +503,8 @@ async def send_file(recipient: str, media_path: str, caption: str = "", sha256: 
     attachment-with-caption message (one bubble in the WA UI), instead of
     needing a separate follow-up send_message call. For group chats use the JID.
 
-    If the call times out or is cancelled, the message may have gone: look in list_messages before sending it again.
+    If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
+    the send has ended: if it is not there, ask the user before sending it again.
 
     Args:
         recipient: Either a phone number with country code (no + or symbols),
@@ -592,7 +598,8 @@ def register_upload_tool(server: FastMCP) -> None:
 async def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> dict[str, Any]:
     """Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.
 
-    If the call times out or is cancelled, the message may have gone: look in list_messages before sending it again.
+    If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
+    the send has ended: if it is not there, ask the user before sending it again.
 
     Args:
         recipient: The recipient - either a phone number with country code but no + or other symbols,

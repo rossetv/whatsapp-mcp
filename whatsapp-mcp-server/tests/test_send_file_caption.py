@@ -266,7 +266,7 @@ async def test_a_send_that_waits_too_long_for_its_turn_is_never_made(monkeypatch
 
     assert answer["success"] is False
     assert "Nothing was sent" in answer["message"]
-    assert "list_messages" in answer["message"]
+    assert "do not send it again without asking the user" in answer["message"]
     assert send.calls == 1
 
 
