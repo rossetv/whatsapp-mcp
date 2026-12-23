@@ -17,9 +17,12 @@ package main
 // inside outbox/ that points at /etc/passwd does not bypass the guard.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +39,49 @@ const defaultOutboxSubpath = ".local/share/whatsapp-mcp/outbox"
 const maxMediaBytes = 64 << 20
 
 var errMediaTooLarge = fmt.Errorf("media file is larger than the %d MB limit for sending", maxMediaBytes>>20)
+
+// mediaNowhere is the one answer for every refusal that depends on the disk, so it cannot tell which paths exist.
+const mediaNowhere = "media_path is missing or outside the configured media roots"
+
+const mediaNotTheUpload = "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent."
+
+// readOutboundMedia returns the bytes to send for the path that was asked for, or why nothing is sent.
+func readOutboundMedia(mediaPath string, allowedRoots []string, wantSHA256 string) ([]byte, string) {
+	var data []byte
+	resolved, err := validateMediaPath(mediaPath, allowedRoots)
+	if err == nil {
+		data, err = readMediaFile(resolved, allowedRoots)
+	}
+	if errors.Is(err, errMediaTooLarge) {
+		return nil, fmt.Sprintf("Error reading media file: %v", err)
+	}
+	if err != nil {
+		logMediaRefusal(err)
+		return nil, mediaNowhere
+	}
+	if sum := sha256.Sum256(data); wantSHA256 != "" && !strings.EqualFold(hex.EncodeToString(sum[:]), wantSHA256) {
+		return nil, mediaNotTheUpload
+	}
+	return data, ""
+}
+
+func logMediaRefusal(err error) {
+	fmt.Printf("media_path refused: %q\n", err.Error())
+}
+
+func validSHA256(s string) bool {
+	sum, err := hex.DecodeString(s)
+	return err == nil && len(sum) == sha256.Size
+}
+
+// withoutURL drops the address from a failed request to WhatsApp's media servers: it is signed.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
+}
 
 // resolveMediaRoots returns the list of allowed absolute root directories
 // for outbound media. Roots are resolved via filepath.EvalSymlinks where
@@ -208,10 +254,9 @@ func pathHasPrefix(child, parent string) bool {
 //
 //	mediaPath[strings.LastIndex(mediaPath, "/")+1:]
 //
-// On Windows that leaks the entire absolute path. The path handed to the send
-// routine has already been through filepath.EvalSymlinks (see the /api/send
-// handler), which normalises separators to backslash, so LastIndex for "/"
-// returns -1, the slice starts at 0, and the recipient sees something like
+// On Windows that leaks the entire absolute path: with backslash separators
+// LastIndex for "/" returns -1, the slice starts at 0, and the recipient sees
+// something like
 // C:\Users\<name>\.local\share\whatsapp-mcp\outbox\file.zip -- username and
 // home layout included.
 //
