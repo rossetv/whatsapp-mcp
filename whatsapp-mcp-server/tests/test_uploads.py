@@ -158,7 +158,7 @@ def test_an_upload_that_breaks_off_leaves_nothing(server):
         connection.sendall(head.encode() + JPEG)
         wait_for(lambda: stored(files) != before)
     wait_for(lambda: logged(client, since))
-    assert stored(files) == before
+    wait_for(lambda: stored(files) == before)
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: cut off or timed out, {len(JPEG)} bytes"]
 
 

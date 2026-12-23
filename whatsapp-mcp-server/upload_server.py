@@ -138,6 +138,6 @@ if __name__ == "__main__":
         # Room for many uploads at once within 256 MB, with up to 128 MB of files kept in memory.
         limit_concurrency=64,
         timeout_keep_alive=5,
-        # The log holds only the upload lines.
+        # Errors and the upload lines only.
         log_level="error",
     )
