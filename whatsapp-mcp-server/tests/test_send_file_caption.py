@@ -184,9 +184,9 @@ def test_the_bridges_own_words_pass_through(media, monkeypatch, answer, said):
 class SlowSend:
     """A send that stays under way until the test lets it end."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch, name="whatsapp_send_file"):
         self.started, self.release, self.calls, self.ended = threading.Event(), threading.Event(), 0, []
-        monkeypatch.setattr(main, "whatsapp_send_file", self)
+        monkeypatch.setattr(main, name, self)
 
     def __call__(self, *args):
         self.calls += 1
@@ -259,3 +259,36 @@ async def test_a_call_cancelled_during_its_send_lets_it_end_and_answers_nothing(
     assert answers == []
     with anyio.fail_after(1):
         assert (await main.send_file("2", "/b.jpg"))["success"] is True
+
+
+async def test_a_slow_text_leaves_other_calls_and_files_running(monkeypatch):
+    text = SlowSend(monkeypatch, "whatsapp_send_message")
+    monkeypatch.setattr(main, "whatsapp_send_file", lambda *args: (True, "sent", "id"))
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(main.send_message, "1", "hi")
+        await text.under_way()
+        with anyio.fail_after(1):
+            assert (await main.send_file("2", "/b.jpg"))["success"] is True
+        text.release.set()
+
+    assert text.ended == [True]
+
+
+async def test_a_text_cancelled_during_its_send_lets_it_end_and_answers_nothing(monkeypatch):
+    send = SlowSend(monkeypatch, "whatsapp_send_message")
+    answers = []
+
+    async def call(scope):
+        with scope:
+            answers.append(await main.send_message("1", "hi"))
+
+    scope = anyio.CancelScope()
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(call, scope)
+        await send.under_way()
+        scope.cancel()
+        await anyio.sleep(0.01)
+        send.release.set()
+
+    assert send.ended == [True]
+    assert answers == []

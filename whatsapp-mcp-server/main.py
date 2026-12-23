@@ -368,8 +368,35 @@ def get_message_status(message_id: str, chat_jid: str) -> dict[str, Any]:
     return whatsapp_get_message_status(message_id, chat_jid)
 
 
+_TURN_SECONDS = 60
+# One file at a time: each is held in memory while it is sent.
+_send_turn = anyio.Lock()
+
+
+async def _off_loop(send: Callable[..., tuple[bool, str, str | None]], *args: Any) -> tuple[bool, str, str | None]:
+    """Run a blocking send in a worker thread, so other calls are answered meanwhile."""
+    # A cancel before the thread starts sends nothing; one after waits for the send to end.
+    result = await anyio.to_thread.run_sync(send, *args)
+    # A cancelled request has had its answer already, and a second one would stop the server.
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    return result
+
+
+async def _send_in_turn(send: Callable[..., tuple[bool, str, str | None]], *args: str) -> tuple[bool, str, str | None]:
+    """Run a blocking file send off the event loop, once no other file is being sent."""
+    try:
+        with anyio.fail_after(_TURN_SECONDS):
+            await _send_turn.acquire()
+    except TimeoutError:
+        return False, "Another file is still being sent. Nothing was sent; try again in a minute.", None
+    try:
+        return await _off_loop(send, *args)
+    finally:
+        _send_turn.release()
+
+
 @mcp.tool()
-def send_message(
+async def send_message(
     recipient: str,
     message: str,
     quoted_message_id: str = "",
@@ -403,8 +430,8 @@ def send_message(
         return {"success": False, "message": "Recipient must be provided"}
 
     # Call the whatsapp_send_message function with the unified recipient parameter
-    success, status_message, message_id = whatsapp_send_message(
-        recipient, message, quoted_message_id, quoted_sender_jid, quoted_content, mentions
+    success, status_message, message_id = await _off_loop(
+        whatsapp_send_message, recipient, message, quoted_message_id, quoted_sender_jid, quoted_content, mentions
     )
     return {"success": success, "message": status_message, "message_id": message_id}
 
@@ -458,28 +485,6 @@ def mark_messages_read(
     """
     success, status_message = whatsapp_mark_messages_read(message_ids, chat_jid, sender_jid, timestamp)
     return {"success": success, "message": status_message}
-
-
-_TURN_SECONDS = 60
-# One file at a time: each is held in memory while it is sent.
-_send_turn = anyio.Lock()
-
-
-async def _send_in_turn(send: Callable[..., tuple[bool, str, str | None]], *args: str) -> tuple[bool, str, str | None]:
-    """Run a blocking file send off the event loop, so other calls are answered meanwhile."""
-    try:
-        with anyio.fail_after(_TURN_SECONDS):
-            await _send_turn.acquire()
-    except TimeoutError:
-        return False, "Another file is still being sent. Nothing was sent; try again in a minute.", None
-    try:
-        # A cancel before the thread starts sends nothing; one after waits for the send to end.
-        result = await anyio.to_thread.run_sync(send, *args)
-    finally:
-        _send_turn.release()
-    # A cancelled request has had its answer already, and a second one would stop the server.
-    await anyio.lowlevel.checkpoint_if_cancelled()
-    return result
 
 
 @mcp.tool()
