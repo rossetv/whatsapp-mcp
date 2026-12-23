@@ -19,9 +19,11 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // defaultOutboxSubpath is appended to the user's home directory when no
@@ -29,6 +31,9 @@ import (
 // user-specific data files; using a project subdirectory keeps the bridge
 // out of the way of unrelated tools.
 const defaultOutboxSubpath = ".local/share/whatsapp-mcp/outbox"
+
+// maxMediaBytes bounds what one send holds in memory; a sparse file can claim any size.
+const maxMediaBytes = 512 << 20
 
 // resolveMediaRoots returns the list of allowed absolute root directories
 // for outbound media. Roots are resolved via filepath.EvalSymlinks where
@@ -125,6 +130,44 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 			"set WHATSAPP_MEDIA_ROOTS to allow additional directories",
 		resolved,
 	)
+}
+
+// readMediaFile reads a path that validateMediaPath returned. Whoever may write
+// inside a root could swap the file or a directory after that check, so it is
+// opened through its root, which refuses any step that leaves it, and what was
+// opened is checked again. O_NONBLOCK: opening a FIFO would otherwise hang.
+func readMediaFile(resolved string, allowedRoots []string) ([]byte, error) {
+	for _, root := range allowedRoots {
+		if !pathHasPrefix(resolved, root) {
+			continue
+		}
+		rel, err := filepath.Rel(root, resolved)
+		if err != nil {
+			return nil, err
+		}
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = dir.Close() }()
+		file, err := dir.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = file.Close() }()
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("media file is not a regular file")
+		}
+		if info.Size() > maxMediaBytes {
+			return nil, fmt.Errorf("media file is larger than %d MB", maxMediaBytes>>20)
+		}
+		return io.ReadAll(io.LimitReader(file, maxMediaBytes))
+	}
+	return nil, errors.New("media file is outside the configured media roots")
 }
 
 // pathHasPrefix returns true when child is the same path as parent, or a

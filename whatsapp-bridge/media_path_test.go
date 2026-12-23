@@ -2,10 +2,13 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // helper: create a temporary file inside dir and return its path.
@@ -207,4 +210,125 @@ func TestOutboundFileName(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadMediaFileRefusesDirectorySwappedForSymlink(t *testing.T) {
+	root := resolvedTempDir(t)
+	outside := resolvedTempDir(t)
+	for _, dir := range []string{filepath.Join(root, "upload"), outside} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "a.jpg"), []byte(dir), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roots := []string{root}
+	resolved, err := validateMediaPath(filepath.Join(root, "upload", "a.jpg"), roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readMediaFile(resolved, roots); err != nil || string(got) != filepath.Join(root, "upload") {
+		t.Fatalf("before the swap: %q, %v", got, err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(root, "upload")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "upload")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readMediaFile(resolved, roots); err == nil {
+		t.Fatalf("read %q through a symlink that leaves the root", got)
+	}
+}
+
+func TestReadMediaFileNeverLeavesTheRootWhileFilesAreSwapped(t *testing.T) {
+	root, outside := resolvedTempDir(t), resolvedTempDir(t)
+	secret := writeFile(t, outside, "secret", "secret")
+	good := writeFile(t, root, "good", "good")
+	target := filepath.Join(root, "a.jpg")
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		next := filepath.Join(root, "next")
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if i%2 == 0 {
+				_ = os.Link(good, next)
+			} else {
+				_ = os.Symlink(secret, next)
+			}
+			_ = os.Rename(next, target)
+			_ = os.Remove(next)
+		}
+	}()
+	reads := 0
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		resolved, err := validateMediaPath(target, []string{root})
+		if err != nil {
+			continue
+		}
+		got, err := readMediaFile(resolved, []string{root})
+		if string(got) == "secret" {
+			t.Fatal("read a file outside the root")
+		}
+		if err == nil {
+			reads++
+		}
+	}
+	close(stop)
+	<-done
+	if reads == 0 {
+		t.Fatal("the swapping never let a good read through, so this proved nothing")
+	}
+}
+
+func TestReadMediaFileRefusesWhatIsNoLongerAnOrdinaryFile(t *testing.T) {
+	root := resolvedTempDir(t)
+	fifo, huge := filepath.Join(root, "fifo"), filepath.Join(root, "huge")
+	if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+		t.Skipf("mkfifo: %v %s", err, out)
+	}
+	if err := os.WriteFile(huge, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(huge, maxMediaBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fifo, huge} {
+		if _, err := readMediaFile(path, []string{root}); err == nil {
+			t.Errorf("%s was read", path)
+		}
+	}
+}
+
+func resolvedTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func FuzzAnalyzeOggOpus(f *testing.F) {
+	page := func(segments []byte, body string) []byte {
+		header := append([]byte("OggS"), make([]byte, 22)...)
+		header = append(header, byte(len(segments)))
+		return append(append(header, segments...), body...)
+	}
+	f.Add(page([]byte{255}, "short"))
+	f.Add(page([]byte{24}, "OpusHead0123456789abcdef"))
+	f.Add(page([]byte{20}, "OpusHead0123456789ab"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		duration, _, err := analyzeOggOpus(slices.Clip(data))
+		if err == nil && (duration < 1 || duration > 300) {
+			t.Fatalf("duration %d", duration)
+		}
+	})
 }
