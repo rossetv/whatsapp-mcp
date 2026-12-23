@@ -22,7 +22,16 @@ curl http://127.0.0.1:8080/api/health \
 
 `state` is `connected`, `connecting`, `pairing`, `disconnected`, `logged_out`, `outdated` or `error`. Treat the QR code as a password while it lasts.
 
-`/preview` reads JPEG, PNG, GIF and WebP files of up to 32 MB. A JPEG may have 67 megapixels, but about 26 if it is progressive; a PNG or WebP may have 33.
+`/preview` reads files of up to 32 MB, and shows the first frame of a moving one. The most megapixels it takes:
+
+| Picture | Megapixels |
+|---|---|
+| JPEG, GIF | 67 |
+| PNG, WebP | 33 |
+| Progressive JPEG | 26, or 16 with full colour (4:4:4) |
+| PNG with 16 bits per colour | 16 |
+
+Rarer kinds, such as a CMYK JPEG, may have fewer. No side may be longer than 65,535 pixels. A refusal says which limit was passed.
 
 ## Webhooks
 
