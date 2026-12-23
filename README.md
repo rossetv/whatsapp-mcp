@@ -657,7 +657,7 @@ reachable without a login, so run it apart from everything else:
 |---|---|---|
 | `WHATSAPP_UPLOAD_URL` | MCP server | Public address, `https://<host>/upload`. Unset: no tool |
 | `WHATSAPP_UPLOAD_TICKETS` | both | Folder where the MCP server leaves tickets |
-| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS` |
+| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS`. **Use it for nothing else**, never the outbox or a folder with files to keep: each start empties it (but for links still open), and anything older than 25 minutes is deleted |
 | `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on |
 
 A file is stored as it came, never opened, never given back, and deleted after
