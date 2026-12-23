@@ -17,7 +17,7 @@ classifiers = [
 ]
 dependencies = [
     # Require patched cryptography; Intel macOS may need a source build.
-    # See README prerequisites for its Rust/OpenSSL build requirements.
+    # See docs/troubleshooting.md for its Rust/OpenSSL build requirements.
     "cryptography>=50.0.1,<51",
     "httpx>=0.28.1",
     "mcp[cli]>=1.28.1,<2",

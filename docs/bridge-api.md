@@ -1,0 +1,51 @@
+# Bridge API
+
+The bridge listens on `http://127.0.0.1:8080/api`, for your computer only. Every request needs the token:
+
+```bash
+curl http://127.0.0.1:8080/api/health \
+  -H "Authorization: Bearer $(cat whatsapp-bridge/store/.bridge-token)"
+```
+
+| Endpoint | Body | What it does |
+|---|---|---|
+| `GET /health` | | `200` when connected, `503` when not, and why |
+| `GET /connection` | | The connection's state, and the QR code while linking |
+| `POST /connection/reconnect` | | Connects again, or makes a new QR code |
+| `POST /send` | `recipient`, `message`, `media_path` | Sends a message or file |
+| `POST /react` | `recipient`, `message_id`, `emoji`, `from_me`, `sender_jid` | Adds a reaction; an empty `emoji` removes it |
+| `POST /mark-read` | `message_ids`, `chat_jid`, `sender_jid` | Marks messages as read |
+| `POST /typing` | `recipient`, `is_typing` | Shows or hides "typing…" |
+| `POST /download` | `message_id`, `chat_jid` | Saves an attachment and gives its path |
+| `POST /history` | `chat_jid`, `count` | Asks for [older messages](history.md) |
+
+`state` is `connected`, `connecting`, `pairing`, `disconnected`, `logged_out`, `outdated` or `error`. Treat the QR code as a password while it lasts.
+
+## Webhooks
+
+The bridge can send each new message to a service of yours:
+
+```bash
+WEBHOOK_URL=http://localhost:3000/whatsapp go run .
+```
+
+```json
+{
+  "sender": "15550000001",
+  "chatJID": "15550000001@s.whatsapp.net",
+  "content": "Dinner on Friday at 7?",
+  "isFromMe": false,
+  "messageId": "3EB0A1B2C3D4E5F6"
+}
+```
+
+| When it is | You also get |
+|---|---|
+| a reply | `quotedMessageId`, `quotedSender`, `quotedContent`, `quotedIsFromMe` |
+| a mention | `mentionedJids` |
+| a picture | `mediaType`, `mimeType`, `mediaFilename`, and `mediaBase64` up to 10 MB |
+| a reaction | `eventType: "reaction"`, `reactionToMessageId`, `reactionEmoji`, `reactionRemoved` |
+
+Other attachments are sent only when they have text, and status updates never are. A message is sent once: if your service is down, it misses it.
+
+Requests to a `WEBHOOK_URL` you set carry the bridge's token as `X-Bridge-Token`. Check it to know that they are real, and keep it secret: it also lets its holder send messages as you.

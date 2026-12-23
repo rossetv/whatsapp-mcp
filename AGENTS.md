@@ -48,7 +48,7 @@ If unsure whether something is in scope, **open an issue first**. Do not open a 
 1. **One concern per PR.** A PR titled "feat: X and also fix Y and refactor Z" gets sent back. Split it.
 2. **Conventional commits in the title.** `feat:`, `fix:`, `chore:`, `docs:`, `ci:`, `refactor:`, `test:`, `perf:`. Use `!` (`feat!:`) or `BREAKING CHANGE:` in the body for breaking changes.
 3. **Reference an issue** for any `feat:` PR (`Closes #N`). Bug fixes don't strictly require an issue but are easier to review with one.
-4. **Update docs in the same PR.** README, `CLAUDE.md`/`AGENTS.md`, or inline tool descriptions if you changed user-visible behavior.
+4. **Update docs in the same PR.** `README.md` and `docs/`, `CLAUDE.md`/`AGENTS.md`, or inline tool descriptions if you changed user-visible behavior.
 5. **Tests.** Add or update tests for any code you touch in `whatsapp-mcp-server/`. The Go bridge has fewer tests today; matching the existing bar is fine, but don't *remove* coverage.
 6. **No drive-by formatting.** Don't reformat files you didn't otherwise change. Keep diffs reviewable.
 7. **No new top-level dependencies** without justification in the PR description.
@@ -109,7 +109,7 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_TRANSCRIPTION_LANGUAGE` | `auto` | HTTP provider language; `auto` omits the language field |
 | `WHATSAPP_TRANSCRIPTION_API_KEY` | unset | Optional bearer token for the HTTP provider |
 
-When adding a new env var: document it here, in `README.md`, and in `.env.example`.
+When adding a new env var: document it here, in `docs/configuration.md` (or the page of the feature it belongs to), and in `.env.example`.
 
 ## Gotchas (read before editing)
 
@@ -120,7 +120,7 @@ When adding a new env var: document it here, in `README.md`, and in `.env.exampl
 5. **`messages.db` is the source of truth for the MCP server.** Don't make the MCP server dependent on the bridge being up for *read* operations. The server opens it read-only via `_connect_messages_db()` and raises `FileNotFoundError` if it is missing rather than letting `sqlite3.connect` create an empty one; keep new read paths on that helper.
 6. **Outgoing calls are not visible to linked devices.** Don't promise features that depend on them.
 7. **Never report a send that may have gone as failed**, or an agent sends it twice. Post to `/api/send` only through `_post_send` in `whatsapp.py`. The send tools run off the event loop; `send_file` and `send_audio_message` also one at a time.
-8. **Intel macOS dependency builds.** Patched `cryptography` is required even when Intel Mac wheels are unavailable. Source builds need Rust, OpenSSL, pkg-config, and Xcode Command Line Tools (see README prerequisites); do not restore the old `<49` pin to avoid installing build tools.
+8. **Intel macOS dependency builds.** Patched `cryptography` is required even when Intel Mac wheels are unavailable. Source builds need Rust, OpenSSL, pkg-config, and Xcode Command Line Tools (see `docs/troubleshooting.md`); do not restore the old `<49` pin to avoid installing build tools.
 
 ## Where to make changes
 

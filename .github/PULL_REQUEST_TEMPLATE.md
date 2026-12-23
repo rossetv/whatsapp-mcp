@@ -40,7 +40,7 @@ Thanks for the PR! A couple of quick checks before you submit:
 
 ## Docs
 
-- [ ] Updated `README.md` (if user-visible)
+- [ ] Updated `README.md` or `docs/` (if user-visible)
 - [ ] Updated `AGENTS.md` / `CLAUDE.md` (if contributor-visible)
 - [ ] Updated tool descriptions in `whatsapp-mcp-server/main.py` (if MCP tools changed)
 - [ ] Updated `.env.example` (if env vars changed)
