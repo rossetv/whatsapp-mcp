@@ -156,6 +156,7 @@ func TestPreviewIsNeverLargerThanAsked(t *testing.T) {
 		left, right  color.RGBA
 	}{
 		{"JPEG", encoded(t, func(w io.Writer) error { return jpeg.Encode(w, halves(1080, 1440, false), nil) }), 256, 192, 256, red, blue},
+		{"baseline JPEG with a scan for each component", greyJPEG(1080, 1440, 3, false), 256, 192, 256, grey, grey},
 		{"progressive JPEG", greyJPEG(1080, 1440, 10, true), 256, 192, 256, grey, grey},
 		{"transparent PNG", encoded(t, func(w io.Writer) error { return png.Encode(w, halves(900, 300, true)) }), 256, 256, 85, red, white},
 		{"GIF", encoded(t, func(w io.Writer) error { return gif.Encode(w, halves(600, 600, false), nil) }), 100, 100, 100, red, blue},
@@ -253,6 +254,11 @@ func TestPreviewRefusesAFrameThatLies(t *testing.T) {
 func TestPreviewRefusesWhatCouldBringTheBridgeDown(t *testing.T) {
 	image.RegisterFormat("broken", "BROKEN", nil, func(io.Reader) (image.Config, error) { panic("index out of range") })
 	whole := greyJPEG(1600, 1600, 1, false)
+	// The decoder goes by the first frame header, and reads every scan before it stumbles over a second one.
+	disguised := greyJPEG(64, 64, 4, false)
+	progressive := greyJPEG(64, 64, 1, true)
+	header := bytes.Index(progressive, []byte{0xff, 0xc2})
+	disguised = append(disguised[:len(disguised)-2], progressive[header:]...)
 	for _, tc := range []struct {
 		name string
 		file []byte
@@ -261,7 +267,9 @@ func TestPreviewRefusesWhatCouldBringTheBridgeDown(t *testing.T) {
 		{"a header that claims a huge picture", pngHeader(60000, 60000), "60000 x 60000"},
 		{"a header whose size overflows", pngHeader(1<<31-1, 1<<31-1), "damaged"},
 		{"a progressive JPEG, which takes more memory than a baseline one of its size", greyJPEG(8192, 6144, 1, true), "26 megapixels"},
-		{"a small JPEG that repeats its scan", greyJPEG(64, 64, 31, true), "30 scans"},
+		{"a small JPEG that repeats its scan", greyJPEG(64, 64, 31, true), "more scans"},
+		{"a baseline JPEG, which has one scan for each of its components at most", greyJPEG(64, 64, 4, false), "more scans"},
+		{"a baseline JPEG that ends as a progressive one", disguised, "more scans"},
 		{"a file that is too heavy", append(whole, make([]byte, maxPreviewFileBytes)...), "32 MB"},
 		{"a decoder that panics", []byte("BROKEN"), "damaged"},
 		{"a truncated picture", whole[:len(whole)/2], "damaged"},

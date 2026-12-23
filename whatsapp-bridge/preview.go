@@ -32,16 +32,16 @@ const (
 	maxPreviewFileBytes = 32 << 20
 	// maxPreviewMemory leaves most of a 1 GB container to the session: 67 megapixels at 4 bytes each.
 	maxPreviewMemory = 256 << 20
-	// maxPreviewScans is well above the ten or so of a real progressive JPEG.
-	maxPreviewScans = 30
-	previewQuality  = 85
+	// maxProgressiveScans is well above the ten or so of a real progressive JPEG.
+	maxProgressiveScans = 30
+	previewQuality      = 85
 )
 
 var (
 	errPreviewFormat  = errors.New("this is not a JPEG, PNG, GIF or WebP picture")
 	errPreviewDamaged = errors.New("the picture is damaged or of a kind that cannot be read")
 	errPreviewBytes   = fmt.Errorf("the picture's file is larger than the %d MB limit", maxPreviewFileBytes>>20)
-	errPreviewScans   = fmt.Errorf("the picture is a JPEG with more than %d scans", maxPreviewScans)
+	errPreviewScans   = errors.New("the picture is a JPEG with more scans than a real one has")
 )
 
 // previewSlot lets one picture be decoded at a time.
@@ -151,9 +151,9 @@ func renderPreview(data []byte, limit int) (preview []byte, err error) {
 	if err != nil || config.Width < 1 || config.Height < 1 {
 		return nil, errPreviewDamaged
 	}
-	perPixel, scans := previewCost(format, config.ColorModel, data)
-	if scans > maxPreviewScans {
-		return nil, errPreviewScans
+	perPixel, err := previewCost(format, config.ColorModel, data)
+	if err != nil {
+		return nil, err
 	}
 	// Divided, since the product of sizes that a header claims can overflow.
 	if config.Width > maxPreviewMemory/perPixel/config.Height {
@@ -219,30 +219,32 @@ func firstWebPFrame(data []byte, canvas image.Rectangle) (still io.Reader, at im
 }
 
 // previewCost returns the most bytes that decoding holds for each pixel, never
-// less than 4 so that the memory limit also bounds the time, and a JPEG's scans.
-func previewCost(format string, model color.Model, data []byte) (perPixel, scans int) {
+// less than 4 so that the memory limit also bounds the time.
+func previewCost(format string, model color.Model, data []byte) (perPixel int, err error) {
 	switch format {
 	case "jpeg":
 		return jpegCost(data)
 	case "gif":
-		return 4, 0
+		return 4, nil
 	case "png":
 		// Twice the picture, since an interlaced one is decoded in parts and then merged.
 		switch model {
 		case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
-			return 16, 0
+			return 16, nil
 		}
-		return 8, 0
+		return 8, nil
 	}
 	// Lossless WebP can hold two copies of 4 bytes.
-	return 8, 0
+	return 8, nil
 }
 
 // jpegCost walks a JPEG's markers in the way image/jpeg does. The decoder goes over
 // the whole picture again for each scan, and a progressive JPEG keeps 4 bytes for
-// every sample of every component until the last one.
-func jpegCost(data []byte) (perPixel, scans int) {
+// every sample of every component until the last one. Any other JPEG has at most one
+// scan for each component.
+func jpegCost(data []byte) (perPixel int, err error) {
 	perPixel = 4
+	scans, mostScans := 0, 0
 	converted := false // RGB and CMYK are copied into a second picture
 walk:
 	for i := 2; i+3 < len(data); {
@@ -262,8 +264,8 @@ walk:
 		segment := data[i+4 : max(i+4, min(i+2+size, len(data)))]
 		switch marker {
 		case 0xc0, 0xc1, 0xc2:
-			if len(segment) < 6 || len(segment) < 6+3*int(segment[5]) {
-				break walk
+			if mostScans > 0 || len(segment) < 6 || len(segment) < 6+3*int(segment[5]) {
+				break walk // the decoder goes no further either
 			}
 			var ids []byte
 			samples, across, down := 0, 1, 1
@@ -274,8 +276,10 @@ walk:
 				across, down = max(across, h), max(down, v)
 			}
 			converted = converted || len(ids) == 4 || string(ids) == "RGB"
+			mostScans = len(ids)
 			if marker == 0xc2 {
-				perPixel = max(perPixel, 4+(4*samples+across*down-1)/(across*down))
+				mostScans = maxProgressiveScans
+				perPixel += (4*samples + across*down - 1) / (across * down)
 			}
 		case 0xda:
 			scans++
@@ -284,10 +288,13 @@ walk:
 		}
 		i += 2 + size
 	}
+	if scans > mostScans {
+		return 0, errPreviewScans
+	}
 	if converted {
 		perPixel += 4
 	}
-	return perPixel, scans
+	return perPixel, nil
 }
 
 // shrinkOnWhite draws the part of src that from covers on white, its longer side at most
