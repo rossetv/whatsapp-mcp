@@ -181,6 +181,75 @@ func TestPreviewIsNeverLargerThanAsked(t *testing.T) {
 	}
 }
 
+// redThenClear is a WebP frame of 64 by 32 pixels, lossy and with its own alpha: red on the left, transparent on the right.
+const redThenClear = "414c504814000000110f30ff1111422c98cc5f3a84de88fe47157c0356503820400000005003009d012a400020003f398ebe56af29a6a3ac0801e027096300d0cc216ec7757c5000fee4017eb8b9b230d7ffe378fee53fc53e3d105dfad8aa5840000000"
+
+// animatedWebP is a WebP of 128 by 64 pixels whose one frame has this place, size and content.
+func animatedWebP(x, y, w, h int, content []byte) []byte {
+	three := func(n int) []byte { return []byte{byte(n), byte(n >> 8), byte(n >> 16)} }
+	chunk := func(name string, parts ...[]byte) []byte {
+		body := bytes.Join(parts, nil)
+		return append(binary.LittleEndian.AppendUint32([]byte(name), uint32(len(body))), body...)
+	}
+	return chunk("RIFF", []byte("WEBP"),
+		chunk("VP8X", []byte{0x12, 0, 0, 0}, three(127), three(63)),
+		chunk("ANIM", make([]byte, 6)),
+		chunk("ANMF", three(x/2), three(y/2), three(w-1), three(h-1), three(100), []byte{0}, content))
+}
+
+func TestPreviewShowsAFirstFrameWhereItLies(t *testing.T) {
+	frame, err := hex.DecodeString(redThenClear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moving := &gif.GIF{Config: image.Config{Width: 128, Height: 64}, Delay: []int{10}}
+	still := image.NewPaletted(image.Rect(64, 32, 128, 64), color.Palette{color.RGBA{0xff, 0, 0, 0xff}, color.Transparent})
+	for i := range still.Pix {
+		still.Pix[i] = uint8(i % 64 / 32)
+	}
+	moving.Image = append(moving.Image, still)
+	for name, file := range map[string][]byte{
+		"WebP": animatedWebP(64, 32, 64, 32, frame),
+		"GIF":  encoded(t, func(w io.Writer) error { return gif.EncodeAll(w, moving) }),
+	} {
+		t.Run(name, func(t *testing.T) {
+			picture := shownPicture(t, previewServer(t, "sticker", file)(64))
+			if got := picture.Bounds().Size(); got != image.Pt(64, 32) {
+				t.Fatalf("size = %v, want the canvas at half its size, 64x32", got)
+			}
+			for at, want := range map[image.Point]string{{X: 40, Y: 24}: "red", {X: 58, Y: 24}: "white", {X: 8, Y: 8}: "white"} {
+				r, g, _, _ := picture.At(at.X, at.Y).RGBA()
+				if got := map[bool]string{true: "white", false: "red"}[g>>8 > 0xe0]; r>>8 < 0xd0 || got != want {
+					t.Errorf("pixel %v is %v, want %s", at, picture.At(at.X, at.Y), want)
+				}
+			}
+		})
+	}
+}
+
+func TestPreviewRefusesAFrameThatLies(t *testing.T) {
+	frame, err := hex.DecodeString(redThenClear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := animatedWebP(0, 0, 64, 32, frame)
+	cutShort := bytes.Clone(whole)
+	binary.LittleEndian.PutUint32(cutShort[bytes.Index(whole, []byte("ANMF"))+4:], 1<<32-1)
+	for name, file := range map[string][]byte{
+		"outside its canvas":           animatedWebP(66, 0, 64, 32, frame),
+		"with a size it does not have": animatedWebP(0, 0, 128, 64, frame),
+		"longer than its file":         cutShort,
+		"without a picture":            animatedWebP(0, 0, 64, 32, nil),
+		"missing":                      whole[:bytes.Index(whole, []byte("ANMF"))],
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := refusal(t, previewServer(t, "sticker", file)(64)); !strings.Contains(got, "damaged") {
+				t.Fatalf("message = %q", got)
+			}
+		})
+	}
+}
+
 func TestPreviewRefusesWhatCouldBringTheBridgeDown(t *testing.T) {
 	image.RegisterFormat("broken", "BROKEN", nil, func(io.Reader) (image.Config, error) { panic("index out of range") })
 	whole := greyJPEG(1600, 1600, 1, false)

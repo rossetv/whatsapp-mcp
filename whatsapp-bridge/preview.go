@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -160,15 +161,61 @@ func renderPreview(data []byte, limit int) (preview []byte, err error) {
 			config.Width, config.Height, maxPreviewMemory/perPixel/1_000_000)
 	}
 
-	picture, _, err := image.Decode(bytes.NewReader(data))
+	canvas := image.Rect(0, 0, config.Width, config.Height)
+	still, at := io.Reader(bytes.NewReader(data)), image.Point{}
+	if format == "webp" && isAnimatedWebP(data) {
+		if still, at, err = firstWebPFrame(data, canvas); err != nil {
+			return nil, err
+		}
+	}
+	picture, _, err := image.Decode(still)
 	if err != nil {
 		return nil, errPreviewDamaged
 	}
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, shrinkOnWhite(picture, limit), &jpeg.Options{Quality: previewQuality}); err != nil {
+	if err := jpeg.Encode(&out, shrinkOnWhite(picture, canvas.Sub(at), limit), &jpeg.Options{Quality: previewQuality}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+func isAnimatedWebP(data []byte) bool {
+	return len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&2 != 0
+}
+
+// firstWebPFrame wraps the first frame of an animated WebP as a still one, since x/image/webp reads no other,
+// and tells where on the canvas it lies. The decoder checks the frame's size against the picture inside it.
+func firstWebPFrame(data []byte, canvas image.Rectangle) (still io.Reader, at image.Point, err error) {
+	for rest := data[12:]; len(rest) >= 8; {
+		name, claimed := string(rest[:4]), binary.LittleEndian.Uint32(rest[4:])
+		rest = rest[8:]
+		if uint64(claimed) > uint64(len(rest)) {
+			break
+		}
+		size := int(claimed)
+		chunk := rest[:size]
+		rest = rest[min(size+size%2, len(rest)):]
+		if name != "ANMF" {
+			continue
+		}
+		if len(chunk) < 20 {
+			break
+		}
+		three := func(i int) int { return int(chunk[i]) | int(chunk[i+1])<<8 | int(chunk[i+2])<<16 }
+		at = image.Pt(2*three(0), 2*three(3))
+		if !(image.Rectangle{Min: at, Max: at.Add(image.Pt(three(6)+1, three(9)+1))}).In(canvas) {
+			break
+		}
+		frame := chunk[16:]
+		header := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(22+len(frame)))
+		header = append(header, "WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00"...)
+		if string(frame[:4]) == "ALPH" {
+			header[20] = 0x10
+		}
+		header = append(header, chunk[6:12]...)
+		return io.MultiReader(bytes.NewReader(header), bytes.NewReader(frame)), at, nil
+	}
+	return nil, image.Point{}, errPreviewDamaged
 }
 
 // previewCost returns the most bytes that decoding holds for each pixel, never
@@ -243,11 +290,11 @@ walk:
 	return perPixel, scans
 }
 
-// shrinkOnWhite draws src on white, its longer side at most limit, each new pixel the
-// average of what it covers. It goes row by row, because the scalers in x/image/draw
-// hold 32 bytes for every source row and new column: 400 MB for a large photo.
-func shrinkOnWhite(src image.Image, limit int) *image.RGBA {
-	from := src.Bounds()
+// shrinkOnWhite draws the part of src that from covers on white, its longer side at most
+// limit, each new pixel the average of what it covers. It goes row by row, because the
+// scalers in x/image/draw hold 32 bytes for every source row and new column: 400 MB for
+// a large photo.
+func shrinkOnWhite(src image.Image, from image.Rectangle, limit int) *image.RGBA {
 	fromW, fromH := from.Dx(), from.Dy()
 	w, h := fromW, fromH
 	if longer := max(w, h); longer > limit {
