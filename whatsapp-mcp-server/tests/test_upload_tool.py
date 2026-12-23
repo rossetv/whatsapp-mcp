@@ -1,8 +1,25 @@
+import hashlib
+import shlex
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 import pytest
 from mcp.server.fastmcp import FastMCP
 
 import main
 import uploads
+import whatsapp
+
+
+class Answer:
+    status_code = 200
+
+    def __init__(self, body):
+        self.body = body
+
+    def json(self):
+        return self.body
 
 
 def tool_names(server):
@@ -39,16 +56,77 @@ def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypa
     assert main.create_upload_link("virus.exe")["success"] is False
 
 
+SEND_TOOLS = [main.send_file, main.send_audio_message]
+UPLOADED = "a" * 64
+
+
 @pytest.mark.parametrize("uploads_on", [True, False])
-@pytest.mark.parametrize("tool", [main.send_file, main.send_audio_message])
-def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, tool, uploads_on):
+@pytest.mark.parametrize("tool", SEND_TOOLS)
+async def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, tool, uploads_on):
     if uploads_on:
         monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
     else:
         monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
-    answer = tool("123", str(tmp_path / "gone.jpg"))
+    answer = await tool("123", str(tmp_path / UPLOADED / "gone.jpg"))
     assert answer["success"] is False
     assert ("create_upload_link" in answer["message"]) is uploads_on
+
+
+@pytest.mark.parametrize("tool", SEND_TOOLS)
+async def test_the_answer_for_an_uploads_path_is_the_same_whether_or_not_the_file_is_there(tmp_path, monkeypatch, tool):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    path = tmp_path / UPLOADED / "here.ogg"
+    path.parent.mkdir()
+    path.write_bytes(b"OggS")
+    refusal = {"success": False, "message": whatsapp.NOWHERE}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(refusal))
+    there = await tool("123", str(path))
+    path.unlink()
+    assert await tool("123", str(path)) == there
+
+
+@pytest.mark.parametrize("tool", SEND_TOOLS)
+async def test_only_a_missing_upload_is_to_be_uploaded_again(tmp_path, monkeypatch, tool):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    assert "create_upload_link" not in (await tool("123", str(tmp_path / "gone.ogg")))["message"]
+    path = tmp_path / UPLOADED / "here.ogg"
+    path.parent.mkdir()
+    path.write_bytes(b"OggS")
+    unsure = {"success": False, "message": f"timed out. {whatsapp.MAYBE}"}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(unsure))
+    assert (await tool("123", str(path)))["message"] == unsure["message"]
+
+
+def test_the_command_uploads_a_file_with_brackets_in_its_name_and_prints_its_digest(tmp_path, monkeypatch):
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_PUT(self):
+            received.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(201)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Receiver)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    file = tmp_path / "scan [1] {a,b}.jpg"
+    file.write_bytes(b"picture")
+    command = main.create_upload_link("a.jpg")["command"]
+    command = command.replace("https://example.com", f"http://127.0.0.1:{server.server_port}")
+    try:
+        done = subprocess.run(
+            command.replace("FILE", shlex.quote(str(file))), shell=True, capture_output=True, text=True, timeout=20
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert received == [b"picture"], done.stderr
+    assert hashlib.sha256(b"picture").hexdigest() in done.stdout
 
 
 def test_the_link_says_how_long_the_file_is_kept(tmp_path, monkeypatch):
