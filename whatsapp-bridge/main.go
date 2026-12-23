@@ -1279,6 +1279,7 @@ type SendMessageRequest struct {
 	// text must contain a matching "@<number>" token for each entry, or the
 	// mention won't render on recipients' devices.
 	Mentions []string `json:"mentions,omitempty"`
+	SHA256   string   `json:"sha256,omitempty"`
 }
 
 // MarkReadRequest is the request body for the /api/mark-read endpoint.
@@ -1482,7 +1483,7 @@ func handleMessageRevoke(messageStore *MessageStore, msg *waProto.Message, chatJ
 
 // resolveRecipientJID parses a phone number or JID string and resolves PN -> LID
 // for personal chats before sending.
-func resolveRecipientJID(client *whatsmeow.Client, recipient string) (types.JID, error) {
+func resolveRecipientJID(ctx context.Context, client *whatsmeow.Client, recipient string) (types.JID, error) {
 	var recipientJID types.JID
 	var err error
 
@@ -1502,7 +1503,6 @@ func resolveRecipientJID(client *whatsmeow.Client, recipient string) (types.JID,
 	// WhatsApp is migrating to LID-based addressing; messages sent to the
 	// phone JID silently fail for migrated contacts.
 	if recipientJID.Server == types.DefaultUserServer {
-		ctx := context.Background()
 		lid, lidErr := client.Store.LIDs.GetLIDForPN(ctx, recipientJID)
 		if lidErr == nil && !lid.IsEmpty() {
 			fmt.Printf("Resolved %s -> %s (LID)\n", recipientJID, lid)
@@ -1529,7 +1529,7 @@ func resolveRecipientJID(client *whatsmeow.Client, recipient string) (types.JID,
 // strings WhatsApp expects in ContextInfo.MentionedJID. Phone-number entries
 // contribute both the phone JID and, when known, its LID form so the mention
 // renders regardless of the group's addressing mode.
-func resolveMentionJIDs(client *whatsmeow.Client, mentions []string) []string {
+func resolveMentionJIDs(ctx context.Context, client *whatsmeow.Client, mentions []string) []string {
 	var resolved []string
 	for _, mention := range mentions {
 		var jid types.JID
@@ -1545,7 +1545,7 @@ func resolveMentionJIDs(client *whatsmeow.Client, mentions []string) []string {
 		}
 		resolved = append(resolved, jid.String())
 		if jid.Server == types.DefaultUserServer {
-			if lid, err := client.Store.LIDs.GetLIDForPN(context.Background(), jid); err == nil && !lid.IsEmpty() {
+			if lid, err := client.Store.LIDs.GetLIDForPN(ctx, jid); err == nil && !lid.IsEmpty() {
 				resolved = append(resolved, lid.String())
 			}
 		}
@@ -1553,13 +1553,47 @@ func resolveMentionJIDs(client *whatsmeow.Client, mentions []string) []string {
 	return resolved
 }
 
+// sendOutbound lets handler tests stand in for a connected WhatsApp client.
+var sendOutbound = sendWhatsAppMessage
+
+// Together under sendAnswerTimeout, so an answer can always still be written.
+const (
+	sendPrepareTimeout = 300 * time.Second
+	sendTimeout        = 200 * time.Second
+	sendAnswerTimeout  = 10 * time.Minute
+)
+
+const maybeSent = "It may have been sent. Do not send it again. Look in list_messages, and ask the user if it is not there."
+
+func notSent(reason string) string { return reason + ". Nothing was sent." }
+
+func sendErrorMessage(err error) string {
+	reason := fmt.Sprintf("Error sending message: %v", err)
+	// The server's refusal, and what whatsmeow gives up on before it writes the message.
+	for _, unsent := range []error{
+		whatsmeow.ErrServerReturnedError,
+		whatsmeow.ErrRecipientNotOnWhatsApp,
+		whatsmeow.ErrNotLoggedIn,
+		whatsmeow.ErrRecipientADJID,
+		whatsmeow.ErrUnknownServer,
+	} {
+		if errors.Is(err, unsent) {
+			return notSent(reason)
+		}
+	}
+	return reason + ". " + maybeSent
+}
+
 // Function to send a WhatsApp message
-func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string, mediaRoots []string) (bool, string, string) {
+func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, wantSHA256 string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string, mediaRoots []string) (bool, string, string) {
 	if !client.IsConnected() {
-		return false, "Not connected to WhatsApp", ""
+		return false, notSent("Not connected to WhatsApp"), ""
 	}
 
-	mentionedJIDs := resolveMentionJIDs(client, mentions)
+	prepareCtx, cancelPrepare := context.WithTimeout(context.Background(), sendPrepareTimeout)
+	defer cancelPrepare()
+
+	mentionedJIDs := resolveMentionJIDs(prepareCtx, client, mentions)
 
 	var settingsLookupJID types.JID
 	var err error
@@ -1567,7 +1601,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	if strings.Contains(recipient, "@") {
 		settingsLookupJID, err = types.ParseJID(recipient)
 		if err != nil {
-			return false, fmt.Sprintf("Error parsing JID: %v", err), ""
+			return false, notSent(fmt.Sprintf("Error parsing JID: %v", err)), ""
 		}
 	} else {
 		settingsLookupJID = types.JID{
@@ -1582,9 +1616,9 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	// under @s.whatsapp.net (matches what list_chats / list_messages expect).
 	storageJID := settingsLookupJID
 
-	recipientJID, err := resolveRecipientJID(client, recipient)
+	recipientJID, err := resolveRecipientJID(prepareCtx, client, recipient)
 	if err != nil {
-		return false, err.Error(), ""
+		return false, notSent(err.Error()), ""
 	}
 
 	msg := &waProto.Message{}
@@ -1596,17 +1630,17 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	// Check if we have media to send
 	if mediaPath != "" {
 		// Read media file
-		mediaData, err := readMediaFile(mediaPath, mediaRoots)
-		if err != nil {
-			return false, fmt.Sprintf("Error reading media file: %v", err), ""
+		mediaData, refusal := readOutboundMedia(mediaPath, mediaRoots, wantSHA256)
+		if refusal != "" {
+			return false, refusal, ""
 		}
 
 		mediaType, mimeType, _ := classifyMediaPath(mediaPath)
 
 		// Upload media to WhatsApp servers
-		upload, err = client.Upload(context.Background(), mediaData, mediaType)
+		upload, err = client.Upload(prepareCtx, mediaData, mediaType)
 		if err != nil {
-			return false, fmt.Sprintf("Error uploading media: %v", err), ""
+			return false, notSent(fmt.Sprintf("Error uploading media: %v", withoutURL(err))), ""
 		}
 
 		// Don't log the struct itself — UploadResponse carries the MediaKey
@@ -1649,7 +1683,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 					seconds = analyzedSeconds
 					waveform = analyzedWaveform
 				} else {
-					return false, fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err), ""
+					return false, notSent(fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err)), ""
 				}
 			} else {
 				fmt.Printf("Not an Ogg Opus file: %s\n", mimeType)
@@ -1681,9 +1715,9 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		case whatsmeow.MediaDocument:
 			msg.DocumentMessage = &waProto.DocumentMessage{
 				// outboundFileName, not a manual split on "/": the document
-				// filename travels to the recipient, and on Windows the path
-				// is already backslash-normalised, so the naive split leaks
-				// the whole absolute path. See media_path.go.
+				// filename travels to the recipient, and on a backslash-separated
+				// Windows path the naive split leaks the whole absolute path.
+				// See media_path.go.
 				Title:         proto.String(outboundFileName(mediaPath)),
 				FileName:      proto.String(outboundFileName(mediaPath)),
 				Caption:       proto.String(message),
@@ -1699,7 +1733,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			// Unreachable today (classifyMediaPath only returns the four
 			// types above), but fail loudly rather than send an empty proto
 			// while still persisting media metadata for it.
-			return false, fmt.Sprintf("Unsupported media type for %s", mediaPath), ""
+			return false, notSent(fmt.Sprintf("Unsupported media type for %s", mediaPath)), ""
 		}
 	} else if quotedMsgID != "" || len(mentionedJIDs) > 0 {
 		// Quoted reply and/or mentions: use ExtendedTextMessage so we can
@@ -1740,17 +1774,19 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	// recipient would silently miss the disappearing-message settings row.
 	settings, err := messageStore.GetChatEphemeralSettings(resolveUserJID(client, settingsLookupJID, types.EmptyJID).String())
 	if err != nil && err != sql.ErrNoRows {
-		return false, fmt.Sprintf("Error loading chat settings: %v", err), ""
+		return false, notSent(fmt.Sprintf("Error loading chat settings: %v", err)), ""
 	}
 	if err == nil {
 		applyChatEphemeralSettings(msg, settings)
 	}
 
 	// Send message
-	resp, err := client.SendMessage(context.Background(), recipientJID, msg)
+	sendCtx, cancelSend := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancelSend()
+	resp, err := client.SendMessage(sendCtx, recipientJID, msg)
 
 	if err != nil {
-		return false, fmt.Sprintf("Error sending message: %v", err), ""
+		return false, sendErrorMessage(err), ""
 	}
 
 	// whatsmeow does not re-emit events.Message for messages this client
@@ -2475,7 +2511,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 	// Download the media using whatsmeow client
 	mediaData, err := downloadMediaData(client, downloader)
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to download media: %v", err)
+		return false, "", "", "", fmt.Errorf("failed to download media: %v", withoutURL(err))
 	}
 
 	// Save the downloaded media to file. Owner-only (0600), same reasoning
@@ -2525,7 +2561,8 @@ func extractDirectPathFromURL(url string) string {
 // auth.go for the rationale.
 //
 // Outbound media: req.MediaPath in /api/send is validated against
-// allowedMediaRoots before sendWhatsAppMessage ever sees it. See
+// allowedMediaRoots before sendWhatsAppMessage ever sees it, and again where
+// it is read. See
 // media_path.go.
 func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, token string, allowedMediaRoots []string, connections ...*connectionManager) *http.ServeMux {
 	allowedHosts := buildAllowedHosts(port)
@@ -2573,6 +2610,11 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 
 		fmt.Printf("→ /api/send from=%q user_agent=%q\n", r.RemoteAddr, r.UserAgent())
 
+		// A slow send answered after the server's WriteTimeout reads as failed, and would be sent again.
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(sendAnswerTimeout)); err != nil {
+			fmt.Printf("Warning: could not extend the send deadline: %v\n", err)
+		}
+
 		// Parse the request body
 		var req SendMessageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -2591,31 +2633,44 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			return
 		}
 
-		// Validate and canonicalize media_path against the configured roots
-		// before reading. This prevents the bridge from being used as a
-		// generic file-read primitive (e.g. media_path=/Users/x/.ssh/id_rsa).
-		resolvedMediaPath := req.MediaPath
+		if req.SHA256 != "" && (req.MediaPath == "" || !validSHA256(req.SHA256)) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(SendMessageResponse{
+				Message: notSent("sha256 must be 64 hex digits and goes with a media_path"),
+			})
+			return
+		}
+
+		// Refuse a media_path outside the configured roots here. This prevents the
+		// bridge from being used as a generic file-read primitive (e.g.
+		// media_path=/Users/x/.ssh/id_rsa). The path goes on as asked for: a link's
+		// target must not choose the name and type the recipient sees.
 		if req.MediaPath != "" {
-			canonical, mpErr := validateMediaPath(req.MediaPath, allowedMediaRoots)
-			if mpErr != nil {
+			if _, mpErr := validateMediaPath(req.MediaPath, allowedMediaRoots); mpErr != nil {
+				refusal := mediaNowhere
+				if !filepath.IsAbs(req.MediaPath) {
+					refusal = fmt.Sprintf("media_path rejected: %v", mpErr)
+				} else {
+					logMediaRefusal(mpErr)
+				}
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
 				_ = json.NewEncoder(w).Encode(SendMessageResponse{
 					Success: false,
-					Message: fmt.Sprintf("media_path rejected: %v", mpErr),
+					Message: refusal,
 				})
 				return
 			}
-			resolvedMediaPath = canonical
 		}
 
 		// Avoid logging req.Message verbatim — it's user content and may
 		// contain secrets the user pasted into a chat.
 		fmt.Printf("→ /api/send recipient=%q message_len=%d has_media=%v\n",
-			req.Recipient, len(req.Message), resolvedMediaPath != "")
+			req.Recipient, len(req.Message), req.MediaPath != "")
 
 		// Send the message
-		success, message, messageID := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, resolvedMediaPath, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions, allowedMediaRoots)
+		success, message, messageID := sendOutbound(client, messageStore, req.Recipient, req.Message, req.MediaPath, req.SHA256, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions, allowedMediaRoots)
 		fmt.Printf("← /api/send success=%v status=%q\n", success, message)
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
@@ -2710,13 +2765,13 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 		// MCP storage normalizes chats/senders to phone JIDs; MarkRead routes
 		// the receipt `to`/`participant` as given, so resolve PN -> LID the
 		// same way sendWhatsAppMessage does or migrated contacts silently fail.
-		chatJID, err = resolveRecipientJID(client, req.ChatJID)
+		chatJID, err = resolveRecipientJID(context.Background(), client, req.ChatJID)
 		if err != nil || chatJID.User == "" || chatJID.Server == "" {
 			http.Error(w, "Invalid chat_jid", http.StatusBadRequest)
 			return
 		}
 		if req.SenderJID != "" {
-			senderJID, err = resolveRecipientJID(client, req.SenderJID)
+			senderJID, err = resolveRecipientJID(context.Background(), client, req.SenderJID)
 			if err != nil || senderJID.User == "" || senderJID.Server == "" {
 				http.Error(w, "Invalid sender_jid", http.StatusBadRequest)
 				return

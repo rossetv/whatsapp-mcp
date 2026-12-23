@@ -90,8 +90,8 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Path-list of directories allowed for outbound media files |
 | `WHATSAPP_UPLOAD_URL` | unset (no `create_upload_link`) | MCP server: public `https://<host>/upload` address of `upload_server.py` |
 | `WHATSAPP_UPLOAD_TICKETS` | unset | MCP server and upload server: folder for one-time tickets |
-| `WHATSAPP_UPLOAD_FILES` | unset | Upload server: folder for received files; must be in `WHATSAPP_MEDIA_ROOTS` at the same path |
-| `WHATSAPP_UPLOAD_SOCKET` | unset | Upload server: unix socket to listen on |
+| `WHATSAPP_UPLOAD_FILES` | unset | Upload server: folder for received files; must be in `WHATSAPP_MEDIA_ROOTS` at the same path. Used for nothing else (never the outbox): uploads are deleted after 25 minutes; on a mount of its own everything else in it too, elsewhere only entries named like uploads (64 hex digits) |
+| `WHATSAPP_UPLOAD_SOCKET` | unset | Upload server: unix socket to listen on, a file ending in `.sock` |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` (whatsmeow default) | Linked-device label shown in WhatsApp > Linked Devices. Applied at pair time only (`store.DeviceProps.Os`); re-pair to change |
 | `WHATSAPP_MCP_TRANSPORT` | `stdio` | MCP transport to serve clients: `stdio`, `http`, or `sse` |
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Bind address for the `http`/`sse` transports |
@@ -119,7 +119,8 @@ When adding a new env var: document it here, in `README.md`, and in `.env.exampl
 4. **History sync** is controlled by the *primary* device (the phone). The bridge can request more at pair time (see the `--full-history-pair` flag) or for a single chat at runtime (`POST /api/history`, see `history_ondemand.go`), but the phone has the final word.
 5. **`messages.db` is the source of truth for the MCP server.** Don't make the MCP server dependent on the bridge being up for *read* operations. The server opens it read-only via `_connect_messages_db()` and raises `FileNotFoundError` if it is missing rather than letting `sqlite3.connect` create an empty one; keep new read paths on that helper.
 6. **Outgoing calls are not visible to linked devices.** Don't promise features that depend on them.
-7. **Intel macOS dependency builds.** Patched `cryptography` is required even when Intel Mac wheels are unavailable. Source builds need Rust, OpenSSL, pkg-config, and Xcode Command Line Tools (see README prerequisites); do not restore the old `<49` pin to avoid installing build tools.
+7. **Never report a send that may have gone as failed**, or an agent sends it twice. Post to `/api/send` only through `_post_send` in `whatsapp.py`. The send tools run off the event loop; `send_file` and `send_audio_message` also one at a time.
+8. **Intel macOS dependency builds.** Patched `cryptography` is required even when Intel Mac wheels are unavailable. Source builds need Rust, OpenSSL, pkg-config, and Xcode Command Line Tools (see README prerequisites); do not restore the old `<49` pin to avoid installing build tools.
 
 ## Where to make changes
 

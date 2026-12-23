@@ -1,13 +1,19 @@
+import hashlib
 import json
 import os
 import os.path
+import re
+import shutil
 import sqlite3
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import requests
+from urllib3.exceptions import NewConnectionError
 
 import audio
 
@@ -1390,6 +1396,37 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> dict[str, Any] | Non
             conn.close()
 
 
+# The bridge passes both on to the caller as they are, so they are its words too.
+NOWHERE = "media_path is missing or outside the configured media roots"
+MAYBE = "It may have been sent. Do not send it again. Look in list_messages, and ask the user if it is not there."
+_NOT_THE_UPLOAD = (
+    "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent. "
+    "Do not send it without its sha256: make a new link and upload it again."
+)
+
+
+def _post_send(payload: dict[str, Any]) -> tuple[bool, str, str | None]:
+    """Post to the bridge's /send, and never call a send that may have gone a failed one."""
+    url = f"{WHATSAPP_API_BASE_URL}/send"
+    try:
+        # The bridge answers within about 500 s; giving up sooner would hide what became of the message.
+        response = requests.post(url, json=payload, headers=_bridge_headers(), timeout=(5, 600))
+    except requests.RequestException as e:
+        reason = getattr(e.args[0] if e.args else None, "reason", None)
+        if isinstance(e, requests.ConnectTimeout) or isinstance(reason, NewConnectionError):
+            return False, f"Nothing was sent: the bridge could not be reached ({e})", None
+        return False, f"Request error: {e}. {MAYBE}", None
+
+    try:
+        result = response.json()
+        success, message = result["success"], result["message"]
+    except (ValueError, KeyError, TypeError):
+        error = f"Error: HTTP {response.status_code} - {response.text}"
+        # A 4xx turned the request away; after anything else the message may be on its way.
+        return False, error if 400 <= response.status_code < 500 else f"{error}. {MAYBE}", None
+    return success and response.status_code == 200, message, result.get("message_id")
+
+
 def send_message(
     recipient: str,
     message: str,
@@ -1403,7 +1440,6 @@ def send_message(
         if not recipient:
             return False, "Recipient must be provided", None
 
-        url = f"{WHATSAPP_API_BASE_URL}/send"
         payload: dict[str, Any] = {
             "recipient": recipient,
             "message": message,
@@ -1415,29 +1451,19 @@ def send_message(
         if mentions:
             payload["mentions"] = mentions
 
-        response = requests.post(url, json=payload, headers=_bridge_headers())
+        return _post_send(payload)
 
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response"), result.get("message_id")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}", None
-
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}", None
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}", None
     except Exception as e:
         return False, f"Unexpected error: {str(e)}", None
 
 
-def send_file(recipient: str, media_path: str, caption: str = "") -> tuple[bool, str, str | None]:
+def send_file(recipient: str, media_path: str, caption: str = "", sha256: str = "") -> tuple[bool, str, str | None]:
     """Send a media file (image, video, document) with an optional caption.
 
     The bridge populates the WA media-message Caption field from `message`, so
     passing both in one /api/send call produces a single attachment-with-caption
-    message instead of two separate messages.
+    message instead of two separate messages. With `sha256`, the bridge sends
+    the file only if it has that digest.
     """
     try:
         # Validate input
@@ -1447,32 +1473,34 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> tuple[bool,
         if not media_path:
             return False, "Media path must be provided", None
 
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}", None
-
-        url = f"{WHATSAPP_API_BASE_URL}/send"
         payload = {"recipient": recipient, "media_path": media_path}
         if caption:
             payload["message"] = caption
+        if sha256:
+            payload["sha256"] = sha256
 
-        response = requests.post(url, json=payload, headers=_bridge_headers())
+        return _post_send(payload)
 
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response"), result.get("message_id")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}", None
-
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}", None
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}", None
     except Exception as e:
         return False, f"Unexpected error: {str(e)}", None
 
 
-def send_audio_message(recipient: str, media_path: str) -> tuple[bool, str, str | None]:
+def _copy_hashing(media_path: str) -> tuple[str, str]:
+    """Copy a file to a temporary one; return the copy and the SHA-256 of what went into it."""
+    digest = hashlib.sha256()
+    with tempfile.NamedTemporaryFile(suffix=os.path.splitext(media_path)[1], delete=False) as copy:
+        try:
+            with open(media_path, "rb") as source:
+                while chunk := source.read(1 << 20):
+                    digest.update(chunk)
+                    copy.write(chunk)
+        except BaseException:
+            os.unlink(copy.name)
+            raise
+    return copy.name, digest.hexdigest()
+
+
+def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> tuple[bool, str, str | None]:
     try:
         # Validate input
         if not recipient:
@@ -1481,42 +1509,70 @@ def send_audio_message(recipient: str, media_path: str) -> tuple[bool, str, str 
         if not media_path:
             return False, "Media path must be provided", None
 
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}", None
+        convert = not media_path.endswith(".ogg")
+        if convert:
+            # All before the disk is looked at, so that these answers say nothing of what is there.
+            if not shutil.which("ffmpeg"):
+                return (
+                    False,
+                    "Converting audio to .ogg needs ffmpeg, which is not installed. Use send_file instead.",
+                    None,
+                )
+            # The bridge only sees the converted file, so its checks of the request are made here, in its words.
+            if sha256 and not re.fullmatch(r"[0-9a-fA-F]{64}", sha256):
+                return False, "sha256 must be 64 hex digits and goes with a media_path. Nothing was sent.", None
+            if not os.path.isabs(media_path):
+                quoted = json.dumps(media_path, ensure_ascii=False)
+                return False, f"media_path rejected: media_path must be absolute, got {quoted}", None
+            if not os.path.isfile(media_path):
+                return False, NOWHERE, None
 
-        converted_path: str | None = None
-        if not media_path.endswith(".ogg"):
-            try:
-                media_path = audio.convert_to_opus_ogg_temp(media_path)
-                converted_path = media_path
-            except Exception as e:
-                return False, f"Error converting file to opus ogg. You likely need to install ffmpeg: {str(e)}", None
-
+        temporary: list[str] = []
         try:
-            url = f"{WHATSAPP_API_BASE_URL}/send"
-            payload = {"recipient": recipient, "media_path": media_path}
-
-            response = requests.post(url, json=payload, headers=_bridge_headers())
-
-            # Check if the request was successful
-            if response.status_code == 200:
-                result = response.json()
-                return result.get("success", False), result.get("message", "Unknown response"), result.get("message_id")
-            else:
-                return False, f"Error: HTTP {response.status_code} - {response.text}", None
-        finally:
-            # The converted file is a NamedTemporaryFile(delete=False); remove it
-            # once the bridge has read it so every audio send doesn't leak an .ogg.
-            if converted_path:
+            if convert:
+                if sha256:
+                    # The bridge only sees the converted file, so check here, on a copy nothing else can change.
+                    media_path, digest = _copy_hashing(media_path)
+                    temporary.append(media_path)
+                    if digest != sha256.lower():
+                        return False, _NOT_THE_UPLOAD, None
+                    sha256 = ""
                 try:
-                    os.unlink(converted_path)
+                    media_path = audio.convert_to_opus_ogg_temp(media_path)
+                    temporary.append(media_path)
+                except subprocess.TimeoutExpired:
+                    return (
+                        False,
+                        f"Nothing was sent: converting the audio took more than {audio.CONVERT_SECONDS} s.",
+                        None,
+                    )
+                except Exception as e:
+                    return (
+                        False,
+                        f"Error converting file to opus ogg. You likely need to install ffmpeg: {str(e)}",
+                        None,
+                    )
+
+            payload = {"recipient": recipient, "media_path": media_path}
+            if sha256:
+                payload["sha256"] = sha256
+            success, message, message_id = _post_send(payload)
+            if convert and message == NOWHERE:
+                # The copy was just made, so this is about where it is, not about the file that was asked for.
+                message = (
+                    "The bridge may not send the converted audio: the folder for temporary files is outside "
+                    "its media roots. Nothing was sent."
+                )
+            return success, message, message_id
+        finally:
+            # Temporary files are made with delete=False; remove them once the
+            # bridge has answered so every audio send doesn't leak one.
+            for path in temporary:
+                try:
+                    os.unlink(path)
                 except OSError:
                     pass
 
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}", None
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}", None
     except Exception as e:
         return False, f"Unexpected error: {str(e)}", None
 

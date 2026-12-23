@@ -294,7 +294,7 @@ func TestResolveRecipientJIDResolvesPhoneToCachedLID(t *testing.T) {
 		lidByPN: map[types.JID]types.JID{phoneJID: lidJID},
 	})
 
-	got, err := resolveRecipientJID(client, phoneJID.User)
+	got, err := resolveRecipientJID(context.Background(), client, phoneJID.User)
 	if err != nil {
 		t.Fatalf("resolveRecipientJID returned error: %v", err)
 	}
@@ -2766,7 +2766,7 @@ func TestResolveRecipientJID_ForMarkReadTargets(t *testing.T) {
 		},
 	})
 
-	gotChat, err := resolveRecipientJID(client, phoneChat.String())
+	gotChat, err := resolveRecipientJID(context.Background(), client, phoneChat.String())
 	if err != nil {
 		t.Fatalf("chat resolve: %v", err)
 	}
@@ -2774,7 +2774,7 @@ func TestResolveRecipientJID_ForMarkReadTargets(t *testing.T) {
 		t.Fatalf("expected chat LID %s, got %s", lidChat, gotChat)
 	}
 
-	gotSender, err := resolveRecipientJID(client, phoneSender.User)
+	gotSender, err := resolveRecipientJID(context.Background(), client, phoneSender.User)
 	if err != nil {
 		t.Fatalf("sender resolve: %v", err)
 	}
@@ -2782,7 +2782,7 @@ func TestResolveRecipientJID_ForMarkReadTargets(t *testing.T) {
 		t.Fatalf("expected sender LID %s, got %s", lidSender, gotSender)
 	}
 
-	gotGroup, err := resolveRecipientJID(client, group.String())
+	gotGroup, err := resolveRecipientJID(context.Background(), client, group.String())
 	if err != nil {
 		t.Fatalf("group resolve: %v", err)
 	}
@@ -3167,6 +3167,33 @@ func TestMediaDownloadStorePathsRejectTraversalIdentifiers(t *testing.T) {
 	}
 }
 
+func TestDownloadMediaErrorKeepsTheAddressToItself(t *testing.T) {
+	t.Chdir(t.TempDir())
+	messageStore := newTestMessageStore(t)
+	chatJID := "15551234567@s.whatsapp.net"
+	timestamp := time.Date(2026, time.September, 23, 12, 0, 0, 0, time.UTC)
+	if err := messageStore.StoreChat(chatJID, "", timestamp); err != nil {
+		t.Fatalf("store chat: %v", err)
+	}
+	if err := messageStore.StoreMessage(
+		"media-message", chatJID, "15557654321@s.whatsapp.net", "", timestamp, false,
+		"image", "", "https://example.invalid/media", []byte("media-key"),
+		make([]byte, 32), make([]byte, 32), 1, "",
+	); err != nil {
+		t.Fatalf("store media message: %v", err)
+	}
+	originalDownload := downloadMediaData
+	downloadMediaData = func(_ *whatsmeow.Client, _ *MediaDownloader) ([]byte, error) {
+		return nil, mediaServerError()
+	}
+	t.Cleanup(func() { downloadMediaData = originalDownload })
+
+	_, _, _, _, err := downloadMedia(nil, messageStore, "media-message", chatJID)
+	if err == nil || !strings.Contains(err.Error(), "connection reset") || strings.Contains(err.Error(), "example.invalid") {
+		t.Fatalf("downloadMedia() error = %v", err)
+	}
+}
+
 func TestDownloadMediaCreatesOwnerOnlyMediaPath(t *testing.T) {
 	t.Chdir(t.TempDir())
 	messageStore := newTestMessageStore(t)
@@ -3285,7 +3312,7 @@ func TestResolveMentionJIDs(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := resolveMentionJIDs(client, tc.mentions)
+			got := resolveMentionJIDs(context.Background(), client, tc.mentions)
 			if len(got) != len(tc.want) {
 				t.Fatalf("resolveMentionJIDs(%v) = %v, want %v", tc.mentions, got, tc.want)
 			}

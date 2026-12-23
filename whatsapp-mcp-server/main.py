@@ -3,10 +3,12 @@ import re
 import signal
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
+import anyio
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
@@ -17,6 +19,7 @@ from mcp_config import resolve_host, resolve_port, resolve_transport
 from parent_watchdog import install_stdio_parent_watchdog
 from whatsapp import (
     MESSAGES_DB_PATH,
+    NOWHERE,
     add_message_statuses,
     msg_to_dict,
 )
@@ -365,8 +368,40 @@ def get_message_status(message_id: str, chat_jid: str) -> dict[str, Any]:
     return whatsapp_get_message_status(message_id, chat_jid)
 
 
+_TURN_SECONDS = 60
+# One file at a time: each is held in memory while it is sent.
+_send_turn = anyio.Lock()
+
+
+async def _off_loop(send: Callable[..., tuple[bool, str, str | None]], *args: Any) -> tuple[bool, str, str | None]:
+    """Run a blocking send in a worker thread, so other calls are answered meanwhile."""
+    # A cancel before the thread starts sends nothing; one after waits for the send to end.
+    result = await anyio.to_thread.run_sync(send, *args)
+    # A cancelled request has had its answer already, and a second one would stop the server.
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    return result
+
+
+async def _send_in_turn(send: Callable[..., tuple[bool, str, str | None]], *args: str) -> tuple[bool, str, str | None]:
+    """Run a blocking file send off the event loop, once no other file is being sent."""
+    try:
+        with anyio.fail_after(_TURN_SECONDS):
+            await _send_turn.acquire()
+    except TimeoutError:
+        busy = "Another file is still being sent. Nothing was sent; try again in a minute."
+        return (
+            False,
+            f"{busy} If it is the same file, it may be on its way: do not send it again without asking the user.",
+            None,
+        )
+    try:
+        return await _off_loop(send, *args)
+    finally:
+        _send_turn.release()
+
+
 @mcp.tool()
-def send_message(
+async def send_message(
     recipient: str,
     message: str,
     quoted_message_id: str = "",
@@ -375,6 +410,9 @@ def send_message(
     mentions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Send a WhatsApp message to a person or group. For group chats use the JID.
+
+    If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
+    the send has ended: if it is not there, ask the user before sending it again.
 
     Args:
         recipient: The recipient - either a phone number with country code but no + or other symbols,
@@ -400,8 +438,8 @@ def send_message(
         return {"success": False, "message": "Recipient must be provided"}
 
     # Call the whatsapp_send_message function with the unified recipient parameter
-    success, status_message, message_id = whatsapp_send_message(
-        recipient, message, quoted_message_id, quoted_sender_jid, quoted_content, mentions
+    success, status_message, message_id = await _off_loop(
+        whatsapp_send_message, recipient, message, quoted_message_id, quoted_sender_jid, quoted_content, mentions
     )
     return {"success": success, "message": status_message, "message_id": message_id}
 
@@ -458,12 +496,15 @@ def mark_messages_read(
 
 
 @mcp.tool()
-def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, Any]:
+async def send_file(recipient: str, media_path: str, caption: str = "", sha256: str = "") -> dict[str, Any]:
     """Send a file (image, video, document) via WhatsApp, optionally with a caption.
 
     When `caption` is provided, the file and text arrive as a single
     attachment-with-caption message (one bubble in the WA UI), instead of
     needing a separate follow-up send_message call. For group chats use the JID.
+
+    If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
+    the send has ended: if it is not there, ask the user before sending it again.
 
     Args:
         recipient: Either a phone number with country code (no + or symbols),
@@ -473,6 +514,8 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
                  there and pass the media_path that the upload answers with.
         caption: Optional text rendered with the file as a caption. Omit for a
                  bare attachment.
+        sha256: Optional SHA-256 of the file as you had it before uploading (hex). A file
+                that differs is not sent. Never take it from the upload's answer.
 
     Returns:
         A dictionary with success, a status message and message_id (null on failure
@@ -480,15 +523,20 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
     """
 
     # Call the whatsapp_send_file function
-    success, status_message, message_id = whatsapp_send_file(recipient, media_path, caption)
+    success, status_message, message_id = await _send_in_turn(
+        whatsapp_send_file, recipient, media_path, caption, sha256
+    )
     if not success:
-        status_message += _upload_again_hint(media_path)
+        status_message += _upload_again_hint(media_path, status_message)
     return {"success": success, "message": status_message, "message_id": message_id}
 
 
-def _upload_again_hint(media_path: str) -> str:
+def _upload_again_hint(media_path: str, answer: str) -> str:
     """What to add to a failed send when the file may have been an upload that is now deleted."""
-    if not os.getenv("WHATSAPP_UPLOAD_URL") or os.path.isfile(media_path):
+    # Told by the path's shape alone, so that the answer says nothing of what is on the disk.
+    path = Path(media_path)
+    uploaded = path.is_absolute() and re.fullmatch(r"[0-9a-f]{64}", path.parent.name)
+    if not os.getenv("WHATSAPP_UPLOAD_URL") or NOWHERE not in answer or not uploaded:
         return ""
     return (
         f". An uploaded file is deleted after {uploads.KEEP_SECONDS // 60} minutes: if this was one, make a "
@@ -500,7 +548,8 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     """Get a one-time way to put a picture or file from your own sandbox on this server, so send_file can send it.
 
     Run the returned command where the file is, then pass the media_path it prints
-    to send_file. Uploading sends nothing by itself. Make one link for each file.
+    to send_file, with the sha256 the command's sha256sum printed (not the answer's),
+    so that only your file is sent. Uploading sends nothing by itself. Make one link for each file.
     A picture must be a JPEG or PNG: convert WebP, HEIC or GIF first.
 
     Args:
@@ -518,11 +567,13 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     url = os.environ["WHATSAPP_UPLOAD_URL"]
     return {
         "success": True,
-        "command": f"curl -sS --fail-with-body -T FILE -H 'X-Upload-Token: {token}' '{url}'",
+        "command": f"sha256sum FILE; curl -g -sS --fail-with-body -T FILE -H 'X-Upload-Token: {token}' '{url}'",
         "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
         "message": (
-            "Replace FILE with the file's path and run the command once. It answers with the media_path for "
-            f"send_file. One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after "
+            "Replace FILE in both places with the file's path, quoted, and run the command once. Pass send_file "
+            "the media_path from the answer and the sha256 that sha256sum printed, never the one in the answer "
+            "(on a Mac, use shasum -a 256 for sha256sum). "
+            f"One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after "
             f"{uploads.KEEP_SECONDS // 60} minutes. If the "
             "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
             "Additional allowed domains."
@@ -544,21 +595,28 @@ def register_upload_tool(server: FastMCP) -> None:
 
 
 @mcp.tool()
-def send_audio_message(recipient: str, media_path: str) -> dict[str, Any]:
+async def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> dict[str, Any]:
     """Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.
+
+    If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
+    the send has ended: if it is not there, ask the user before sending it again.
 
     Args:
         recipient: The recipient - either a phone number with country code but no + or other symbols,
                  or a JID (e.g., "123456789@s.whatsapp.net" or a group JID like "123456789@g.us")
         media_path: The absolute path to the audio file to send (will be converted to Opus .ogg if it's not a .ogg file)
+        sha256: Optional SHA-256 of the file as you had it before uploading (hex). A file
+                that differs is not sent. Never take it from the upload's answer.
 
     Returns:
         A dictionary with success, a status message and message_id (null on failure
         or an older bridge); pass message_id to get_message_status to track delivery
     """
-    success, status_message, message_id = whatsapp_audio_voice_message(recipient, media_path)
+    success, status_message, message_id = await _send_in_turn(
+        whatsapp_audio_voice_message, recipient, media_path, sha256
+    )
     if not success:
-        status_message += _upload_again_hint(media_path)
+        status_message += _upload_again_hint(media_path, status_message)
     return {"success": success, "message": status_message, "message_id": message_id}
 
 

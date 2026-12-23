@@ -219,7 +219,7 @@ def test_context_tool_shows_status_on_own_messages(db):
 
 
 @pytest.mark.parametrize("bridge_payload", [{"success": True, "message": "ok", "message_id": "3EB0ABC"}])
-def test_send_tools_return_message_id(monkeypatch, tmp_path, bridge_payload):
+async def test_send_tools_return_message_id(monkeypatch, tmp_path, bridge_payload):
     media = tmp_path / "a.ogg"
     media.write_bytes(b"x")
 
@@ -232,12 +232,12 @@ def test_send_tools_return_message_id(monkeypatch, tmp_path, bridge_payload):
 
     monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Resp())
 
-    assert main.send_message(DM, "hi")["message_id"] == "3EB0ABC"
-    assert main.send_file(DM, str(media))["message_id"] == "3EB0ABC"
-    assert main.send_audio_message(DM, str(media))["message_id"] == "3EB0ABC"
+    assert (await main.send_message(DM, "hi"))["message_id"] == "3EB0ABC"
+    assert (await main.send_file(DM, str(media)))["message_id"] == "3EB0ABC"
+    assert (await main.send_audio_message(DM, str(media)))["message_id"] == "3EB0ABC"
 
 
-def test_send_from_an_older_bridge_returns_null_message_id(monkeypatch):
+async def test_send_from_an_older_bridge_returns_null_message_id(monkeypatch):
     class Resp:
         status_code = 200
         text = ""
@@ -247,7 +247,7 @@ def test_send_from_an_older_bridge_returns_null_message_id(monkeypatch):
 
     monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Resp())
 
-    assert main.send_message(DM, "hi") == {"success": True, "message": "ok", "message_id": None}
+    assert await main.send_message(DM, "hi") == {"success": True, "message": "ok", "message_id": None}
 
 
 @pytest.fixture

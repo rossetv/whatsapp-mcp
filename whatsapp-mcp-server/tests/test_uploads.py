@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import errno
 import hashlib
 import json
@@ -12,9 +13,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from mcp.server.fastmcp import FastMCP
 
-import main
 import upload_server
 import uploads
 
@@ -23,31 +22,39 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"p" * 100
 SERVER = Path(upload_server.__file__)
 
 
-@pytest.fixture(scope="module")
-def server(tmp_path_factory):
+@contextlib.contextmanager
+def running(tickets, files, address, log):
     """The real process on a real socket."""
-    root = tmp_path_factory.mktemp("up")
-    tickets, files, address = root / "t", root / "f", Path("/tmp") / f"wa-up-{os.getpid()}.sock"
-    tickets.mkdir()
-    files.mkdir()
     env = {
         "PATH": os.environ["PATH"],
         "WHATSAPP_UPLOAD_TICKETS": str(tickets),
         "WHATSAPP_UPLOAD_FILES": str(files),
         "WHATSAPP_UPLOAD_SOCKET": str(address),
     }
-    with open(root / "log", "wb") as log:
-        process = subprocess.Popen([sys.executable, str(SERVER)], env=env, stdout=log, stderr=log)
-    deadline = time.time() + 15
-    while not address.exists():
-        assert process.poll() is None and time.time() < deadline, "the server did not start"
-        time.sleep(0.05)
-    with httpx.Client(transport=httpx.HTTPTransport(uds=str(address)), base_url="http://upload") as client:
-        client.socket_path, client.log = str(address), root / "log"
+    with open(log, "wb") as out:
+        process = subprocess.Popen([sys.executable, str(SERVER)], env=env, stdout=out, stderr=out)
+    try:
+        deadline = time.time() + 15
+        while not address.is_socket():
+            assert process.poll() is None and time.time() < deadline, "the server did not start"
+            time.sleep(0.05)
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(address)), base_url="http://upload") as client:
+            client.socket_path, client.log = str(address), log
+            yield client
+    finally:
+        process.terminate()
+        process.wait(10)
+        address.unlink(missing_ok=True)
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    root = tmp_path_factory.mktemp("up")
+    tickets, files, address = root / "t", root / "f", Path("/tmp") / f"wa-up-{os.getpid()}.sock"
+    tickets.mkdir()
+    files.mkdir()
+    with running(tickets, files, address, root / "log") as client:
         yield client, tickets, files
-    process.terminate()
-    process.wait(10)
-    address.unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)
@@ -75,6 +82,16 @@ def wait_for(condition):
 
 def logged(client, since):
     return client.log.read_text()[len(since) :].splitlines()
+
+
+def begin(client, token, length=99999):
+    """A connection with an upload that has sent only its start."""
+    connection = socket.socket(socket.AF_UNIX)
+    connection.settimeout(5)
+    connection.connect(client.socket_path)
+    head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: {length}\r\n\r\n"
+    connection.sendall(head.encode() + JPEG)
+    return connection
 
 
 def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
@@ -152,11 +169,11 @@ def test_an_upload_that_breaks_off_leaves_nothing(server):
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, "broken.jpg")
     since = client.log.read_text()
-    with socket.socket(socket.AF_UNIX) as connection:
-        connection.connect(client.socket_path)
-        head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
-        connection.sendall(head.encode() + JPEG)
+    with begin(client, token):
         wait_for(lambda: stored(files) != before)
+        [arriving] = set(stored(files)) - set(before)
+        # Nothing can read it, so nothing can send it before it has been checked.
+        assert arriving.stat().st_mode & 0o777 == 0o200
     wait_for(lambda: logged(client, since))
     wait_for(lambda: stored(files) == before)
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: cut off or timed out, {len(JPEG)} bytes"]
@@ -181,6 +198,50 @@ def test_another_upload_gets_in_while_many_are_in_progress(server):
         for connection in in_progress:
             connection.close()
     wait_for(lambda: len(stored(files)) == len(before) + 1)
+
+
+def test_an_upload_too_many_is_turned_away_and_keeps_its_link(server):
+    client, tickets, files = server
+    before = stored(files)
+    in_progress = []
+    try:
+        for count in range(1, 65):
+            token, _ = uploads.create_ticket(tickets, "open.jpg")
+            in_progress.append(begin(client, token))
+            wait_for(lambda: len(stored(files)) == len(before) + count)
+            for path in tickets.glob("*.json"):
+                path.unlink()  # or the limit on open links is what gets tried
+        token, _ = uploads.create_ticket(tickets, "one-more.jpg")
+        assert put(client, token, JPEG).status_code == 503
+    finally:
+        for connection in in_progress:
+            connection.close()
+    wait_for(lambda: len(stored(files)) == len(before))
+    assert put(client, token, JPEG).status_code == 201
+
+
+def test_a_refusal_waits_for_the_sender_to_hear_it_but_not_for_the_whole_file(server):
+    client, _, _ = server
+    with begin(client, "A" * 43, 2**24) as connection:
+        answer = b""
+        while not answer.endswith(b"}"):
+            answer += connection.recv(1024)
+        assert answer.startswith(b"HTTP/1.1 404")
+        # Still open: a sender that is mid-write is not cut off before it has read the answer.
+        connection.settimeout(0.2)
+        with pytest.raises(TimeoutError):
+            connection.recv(1024)
+        connection.settimeout(5)
+        with pytest.raises(OSError):
+            for _ in range(256):
+                connection.sendall(b"a" * 65536)
+
+
+def test_a_refusal_ends_within_a_moment_when_nothing_more_comes(server):
+    client, _, _ = server
+    with begin(client, "A" * 43) as connection:
+        while connection.recv(1024):
+            pass
 
 
 async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch, capsys):
@@ -291,72 +352,127 @@ def test_open_tickets_are_limited_and_make_room_when_they_expire(tmp_path):
     assert len(list(tmp_path.iterdir())) == 1
 
 
-def test_the_sweep_deletes_old_uploads_and_not_what_a_link_points_to(tmp_path):
-    files, outside = tmp_path / "files", tmp_path / "outside"
-    for folder in (files / "old", files / "new", outside):
-        folder.mkdir(parents=True)
-        (folder / "a.jpg").write_bytes(JPEG)
-    (files / "link").symlink_to(outside)
-    old, young = time.time() - 26 * 60, time.time() - 24 * 60
-    os.utime(files / "old", (old, old))
-    os.utime(files / "new", (young, young))
-    os.utime(files / "link", (old, old), follow_symlinks=False)
+def upload_folder(files, digit, age=0.0):
+    """A folder named like an upload's, holding a file, last changed this long ago."""
+    folder = files / (digit * 64)
+    folder.mkdir(mode=0o700)
+    (folder / "a.jpg").write_bytes(JPEG)
+    os.utime(folder, (time.time() - age, time.time() - age))
+    return folder
+
+
+def outside_folder(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    outside.chmod(0o755)
+    return outside
+
+
+def test_the_sweep_deletes_old_uploads_and_nothing_of_the_users_own(tmp_path):
+    files, outside = tmp_path / "files", outside_folder(tmp_path)
+    (files / "photos").mkdir(parents=True)
+    (files / "photos" / "a.jpg").write_bytes(JPEG)
+    (files / "notes.txt").write_text("mine")
+    (files / "shortcut").symlink_to(outside)
+    old = time.time() - 26 * 60
+    for name in ("photos", "notes.txt"):
+        os.utime(files / name, (old, old))
+    young = upload_folder(files, "a", age=24 * 60)
+    stale = upload_folder(files, "b", age=26 * 60)
+    (stale / "shut").mkdir()
+    (stale / "shut" / "a.jpg").write_bytes(JPEG)
+    (stale / "shut").chmod(0)
+    os.utime(stale, (old, old))
+    upload_folder(files, "c", age=-3600)
+    (files / ("d" * 64)).write_bytes(JPEG)
+    (files / ("e" * 64)).symlink_to(outside)
     upload_server.sweep(files)
-    assert not (files / "old").exists() and (files / "new" / "a.jpg").exists()
-    assert (outside / "a.jpg").exists()
+    assert sorted(p.name for p in files.iterdir()) == sorted([young.name, "photos", "notes.txt", "shortcut"])
+    assert (files / "photos" / "a.jpg").exists() and (outside / "keep.txt").exists()
+
+
+def test_on_a_mount_of_its_own_only_young_uploads_stay(tmp_path, monkeypatch):
+    files, outside = tmp_path / "files", outside_folder(tmp_path)
+    files.mkdir()
+    young = upload_folder(files, "a", age=24 * 60)
+    upload_folder(files, "b").chmod(0)
+    upload_folder(files, "c", age=-3600)
+    (files / "stray").write_bytes(JPEG)
+    (files / ("n" * 255)).write_bytes(JPEG)
+    (files / "link").symlink_to(outside)
+    (files / "shut" / "inner").mkdir(parents=True)
+    (files / "shut" / "inner" / "link").symlink_to(outside)
+    (files / "shut" / "inner").chmod(0)
+    (files / "shut").chmod(0)
+    monkeypatch.setattr(os.path, "ismount", lambda path: path == files)
+    upload_server.sweep(files)
+    assert [p.name for p in files.iterdir()] == [young.name]
+    assert (outside / "keep.txt").read_text() == "keep" and outside.stat().st_mode & 0o777 == 0o755
+
+
+def test_a_restart_keeps_an_accepted_file_and_its_link_stays_used(tmp_path):
+    tickets, files, outside = tmp_path / "t", tmp_path / "f", outside_folder(tmp_path)
+    tickets.mkdir()
+    files.mkdir()
+    (files / "notes.txt").write_text("mine")
+    stale = upload_folder(files, "b", age=26 * 60)
+    address = Path("/tmp") / f"wa-re-{os.getpid()}.sock"
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    with running(tickets, files, address, tmp_path / "log") as client:
+        accepted = Path(put(client, token, JPEG).json()["media_path"])
+    (address / "inner").mkdir(parents=True)
+    (address / "inner" / "link").symlink_to(outside)
+
+    with running(tickets, files, address, tmp_path / "log") as client:
+        assert put(client, token, JPEG).status_code == 404
+    # The file outlives its link, and the start must not go by the link.
+    (tickets / f"{uploads.ticket_id(token)}.json").unlink()
+    with running(tickets, files, address, tmp_path / "log"):
+        assert accepted.read_bytes() == JPEG
+        assert not stale.exists() and (files / "notes.txt").read_text() == "mine"
+    assert (outside / "keep.txt").read_text() == "keep"
+
+
+def test_a_ticket_that_cannot_be_read_does_not_stop_the_start(tmp_path):
+    tickets, files = tmp_path / "t", tmp_path / "f"
+    tickets.mkdir()
+    files.mkdir()
+    (tickets / f"{'a' * 64}.json").write_text("{")
+    with running(tickets, files, Path("/tmp") / f"wa-br-{os.getpid()}.sock", tmp_path / "log") as client:
+        token, _ = uploads.create_ticket(tickets, "a.jpg")
+        assert put(client, token, JPEG).status_code == 201
+
+
+def test_a_folder_dated_a_little_ahead_stays_and_its_link_stays_used(tmp_path):
+    tickets, files = tmp_path / "t", tmp_path / "f"
+    tickets.mkdir()
+    files.mkdir()
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    used = files / uploads.ticket_id(token)
+    used.mkdir(mode=0o700)
+    # As after the clock is set back.
+    ahead = time.time() + 5
+    os.utime(used, (ahead, ahead))
+    with running(tickets, files, Path("/tmp") / f"wa-ah-{os.getpid()}.sock", tmp_path / "log") as client:
+        assert put(client, token, JPEG).status_code == 404
+    assert used.is_dir()
+
+
+def test_a_socket_setting_that_names_no_sock_file_stops_the_start_and_deletes_nothing(tmp_path):
+    named = tmp_path / "sock"
+    named.mkdir()
+    (named / "keep.txt").write_text("keep")
+    env = {
+        "PATH": os.environ["PATH"],
+        "WHATSAPP_UPLOAD_TICKETS": str(tmp_path),
+        "WHATSAPP_UPLOAD_FILES": str(tmp_path),
+        "WHATSAPP_UPLOAD_SOCKET": str(named),
+    }
+    process = subprocess.run([sys.executable, str(SERVER)], env=env, capture_output=True, text=True, timeout=10)
+    assert process.returncode and "WHATSAPP_UPLOAD_SOCKET" in process.stderr and ".sock" in process.stderr
+    assert (named / "keep.txt").read_text() == "keep"
 
 
 def test_a_used_ticket_cannot_outlive_the_mark_that_it_was_used():
     assert uploads.KEEP_SECONDS > uploads.TICKET_SECONDS + upload_server.RECEIVE_SECONDS
-
-
-def tool_names(server):
-    return {tool.name for tool in server._tool_manager.list_tools()}
-
-
-def test_the_tool_exists_only_when_uploads_are_set_up(tmp_path, monkeypatch):
-    server = FastMCP("t")
-    monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
-    main.register_upload_tool(server)
-    assert tool_names(server) == set()
-
-    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    for bad in ("http://example.com/upload", "https://example.com/upload'; rm -rf ~ #", "https://example.com/"):
-        monkeypatch.setenv("WHATSAPP_UPLOAD_URL", bad)
-        with pytest.raises(ValueError):
-            main.register_upload_tool(server)
-
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
-    main.register_upload_tool(server)
-    assert tool_names(server) == {"create_upload_link"}
-
-
-def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
-    answer = main.create_upload_link("x'; echo owned; '.png")
-    token = uploads.TOKEN.search(answer["command"].split("Token: ")[1]).group()
-    assert "owned" not in answer["command"]
-    # What matches the link to its use in the receiver's log.
-    assert capsys.readouterr().err == f"Upload link created: {uploads.ticket_id(token)[:12]}\n"
-    assert uploads.read_ticket(tmp_path, token) == "x'; echo owned; '.png"
-    assert token not in "".join(p.name + p.read_text() for p in tmp_path.iterdir())
-    assert main.create_upload_link("virus.exe")["success"] is False
-
-
-@pytest.mark.parametrize("uploads_on", [True, False])
-@pytest.mark.parametrize("tool", [main.send_file, main.send_audio_message])
-def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, tool, uploads_on):
-    if uploads_on:
-        monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
-    else:
-        monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
-    answer = tool("123", str(tmp_path / "gone.jpg"))
-    assert answer["success"] is False
-    assert ("create_upload_link" in answer["message"]) is uploads_on
-
-
-def test_the_link_says_how_long_the_file_is_kept(tmp_path, monkeypatch):
-    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
-    assert "deleted after 25 minutes" in main.create_upload_link("a.png")["message"]

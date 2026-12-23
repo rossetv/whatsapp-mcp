@@ -347,8 +347,12 @@ attachments sent by older bridge versions or prevent WhatsApp media expiry.
 - `recipient` (required): Phone number or group JID
 - `file_path` (required): Path to the file
 - `caption` (optional): Caption for the media
+- `sha256` (optional): The file's SHA-256, taken before it was uploaded. A file
+  that differs is not sent
 
-Returns `message_id` (`null` if the send failed).
+Returns `message_id` (`null` if the send failed). One file is sent at a time: a
+second waits up to a minute, then is refused. When the answer says the message
+may have been sent, look in the chat before sending it again.
 
 The bridge only reads files inside configured media roots. By default this is
 `~/.local/share/whatsapp-mcp/outbox`; set `WHATSAPP_MEDIA_ROOTS` to allow
@@ -360,9 +364,9 @@ parent directories are not exposed.
 #### `create_upload_link`
 
 For a client that runs somewhere else, such as claude.ai, and has no way to put a
-file on the server. It returns a `curl` command that uploads one file, once,
-within 15 minutes; the answer holds the `media_path` for `send_file`. The tool is
-there only when [uploads are set up](#uploads-from-another-machine).
+file on the server. It returns a command that prints the file's SHA-256 and
+uploads it, once, within 15 minutes; the answer holds the `media_path` for
+`send_file`, which takes that `sha256` too. The tool is there only when [uploads are set up](#uploads-from-another-machine).
 
 **Parameters:**
 
@@ -377,6 +381,7 @@ Send a voice message (automatically converts to Opus .ogg format).
 
 - `recipient` (required): Phone number or group JID
 - `file_path` (required): Path to audio file
+- `sha256` (optional): As for `send_file`
 
 Converted audio is sent through the same media-path confinement as
 `send_file`. Returns `message_id` (`null` if the send failed).
@@ -652,8 +657,8 @@ reachable without a login, so run it apart from everything else:
 |---|---|---|
 | `WHATSAPP_UPLOAD_URL` | MCP server | Public address, `https://<host>/upload`. Unset: no tool |
 | `WHATSAPP_UPLOAD_TICKETS` | both | Folder where the MCP server leaves tickets |
-| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS` |
-| `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on |
+| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS`. **Use it for nothing else**, never the outbox. Uploads are deleted after 25 minutes. Where it is a mount of its own, as in a container, everything else in it is deleted too; elsewhere only entries named like uploads (64 hex digits) are |
+| `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on; a file ending in `.sock` |
 
 A file is stored as it came, never opened, never given back, and deleted after
 25 minutes. The check of its type protects the recipient from a mislabelled file; it is
