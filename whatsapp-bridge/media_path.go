@@ -43,7 +43,7 @@ var errMediaTooLarge = fmt.Errorf("media file is larger than the %d MB limit for
 // mediaNowhere is the one answer for every refusal that depends on the disk, so it cannot tell which paths exist.
 const mediaNowhere = "media_path is missing or outside the configured media roots"
 
-const mediaNotTheUpload = "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent."
+const mediaNotTheUpload = "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent. Do not send it without its sha256: make a new link and upload it again."
 
 // readOutboundMedia returns the bytes to send for the path that was asked for, or why nothing is sent.
 func readOutboundMedia(mediaPath string, allowedRoots []string, wantSHA256 string) ([]byte, string) {

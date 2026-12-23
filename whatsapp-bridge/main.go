@@ -1569,8 +1569,17 @@ func notSent(reason string) string { return reason + ". Nothing was sent." }
 
 func sendErrorMessage(err error) string {
 	reason := fmt.Sprintf("Error sending message: %v", err)
-	if errors.Is(err, whatsmeow.ErrServerReturnedError) {
-		return notSent(reason)
+	// The server's refusal, and what whatsmeow gives up on before it writes the message.
+	for _, unsent := range []error{
+		whatsmeow.ErrServerReturnedError,
+		whatsmeow.ErrRecipientNotOnWhatsApp,
+		whatsmeow.ErrNotLoggedIn,
+		whatsmeow.ErrRecipientADJID,
+		whatsmeow.ErrUnknownServer,
+	} {
+		if errors.Is(err, unsent) {
+			return notSent(reason)
+		}
 	}
 	return reason + ". " + maybeSent
 }

@@ -148,9 +148,16 @@ func TestSendErrorSaysWhetherTheMessageMayHaveGone(t *testing.T) {
 			t.Errorf("%v: %q", err, got)
 		}
 	}
-	refused := fmt.Errorf("%w %d", whatsmeow.ErrServerReturnedError, 479)
-	if got := sendErrorMessage(refused); strings.Contains(got, maybe) || !strings.HasSuffix(got, "Nothing was sent.") {
-		t.Errorf("refusal: %q", got)
+	for _, err := range []error{
+		fmt.Errorf("%w %d", whatsmeow.ErrServerReturnedError, 479),
+		fmt.Errorf("%w: no LID found", whatsmeow.ErrRecipientNotOnWhatsApp),
+		whatsmeow.ErrNotLoggedIn,
+		whatsmeow.ErrRecipientADJID,
+		fmt.Errorf("%w example", whatsmeow.ErrUnknownServer),
+	} {
+		if got := sendErrorMessage(err); strings.Contains(got, maybe) || !strings.HasSuffix(got, "Nothing was sent.") {
+			t.Errorf("%v: %q", err, got)
+		}
 	}
 }
 
@@ -164,7 +171,7 @@ func TestReadOutboundMedia(t *testing.T) {
 			t.Errorf("sha256 %q: %q %q", want, data, refusal)
 		}
 	}
-	mismatch := "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent."
+	mismatch := "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent. Do not send it without its sha256: make a new link and upload it again."
 	if data, refusal := readOutboundMedia(file, []string{root}, strings.Repeat("0", 64)); data != nil || refusal != mismatch {
 		t.Errorf("another file: %q %q", data, refusal)
 	}
