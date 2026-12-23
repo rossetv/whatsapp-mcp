@@ -513,7 +513,7 @@ async def send_file(recipient: str, media_path: str, caption: str = "", sha256: 
                  server. When create_upload_link is available, use it to get a file
                  there and pass the media_path that the upload answers with.
         caption: Optional text rendered with the file as a caption. Omit for a
-                 bare attachment.
+                 bare attachment. An audio (.ogg) file takes no caption.
         sha256: Optional SHA-256 of the file as you had it before uploading (hex). A file
                 that differs is not sent. Never take it from the upload's answer.
 

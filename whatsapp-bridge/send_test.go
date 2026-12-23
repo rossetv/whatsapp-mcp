@@ -209,3 +209,21 @@ func TestMediaServerErrorKeepsItsAddressToItself(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestSendRefusesACaptionOnAnAudioFile(t *testing.T) {
+	const refusal = "An audio file cannot carry a caption: send the text on its own. Nothing was sent."
+	send := func(text, path string) (bool, string) {
+		ok, message, _ := sendWhatsAppMessage(newTestClient(&mockLIDStore{}), nil, "1", text, path, "", "", "", "", nil, nil)
+		return ok, message
+	}
+	for _, path := range []string{"/a.ogg", "/a.OGG"} {
+		if ok, message := send("hi", path); ok || message != refusal {
+			t.Errorf("%s: %v %q", path, ok, message)
+		}
+	}
+	for name, request := range map[string][2]string{"audio alone": {"", "/a.ogg"}, "captioned picture": {"hi", "/a.jpg"}} {
+		if _, message := send(request[0], request[1]); message == refusal {
+			t.Errorf("%s was refused", name)
+		}
+	}
+}

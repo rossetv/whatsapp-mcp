@@ -1586,6 +1586,11 @@ func sendErrorMessage(err error) string {
 
 // Function to send a WhatsApp message
 func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, wantSHA256 string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string, mediaRoots []string) (bool, string, string) {
+	// An audio message has no field for text, so it would be dropped from what the contact gets.
+	if mediaType, _, _ := classifyMediaPath(mediaPath); mediaType == whatsmeow.MediaAudio && message != "" {
+		return false, notSent("An audio file cannot carry a caption: send the text on its own"), ""
+	}
+
 	if !client.IsConnected() {
 		return false, notSent("Not connected to WhatsApp"), ""
 	}
