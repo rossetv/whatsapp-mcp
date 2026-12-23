@@ -276,6 +276,7 @@ func TestPreviewRefusesWhatCouldBringTheBridgeDown(t *testing.T) {
 		want string
 	}{
 		{"a header that claims a huge picture", pngHeader(60000, 60000), "60000 x 60000"},
+		{"a picture that is all one row, whose memory its area does not tell", pngHeader(65536, 1), "65535"},
 		{"a header whose size overflows", pngHeader(1<<31-1, 1<<31-1), "damaged"},
 		{"a progressive JPEG, which takes more memory than a baseline one of its size", greyJPEG(8192, 6144, 1, true), "26 megapixels"},
 		{"a small JPEG that repeats its scan", greyJPEG(64, 64, 31, true), "more scans"},

@@ -33,6 +33,8 @@ const (
 	maxPreviewFileBytes = 32 << 20
 	// maxPreviewMemory leaves most of a 1 GB container to the session: 67 megapixels at 4 bytes each.
 	maxPreviewMemory = 256 << 20
+	// maxPreviewSide bounds what is held for one row, which the area does not tell. No JPEG or GIF has a longer one.
+	maxPreviewSide = 1<<16 - 1
 	// maxProgressiveScans is well above the ten or so of a real progressive JPEG.
 	maxProgressiveScans = 30
 	// previewAnswerTimeout is as long as the MCP server waits; pictures queue for their turn.
@@ -162,7 +164,11 @@ func renderPreview(data []byte, limit int) (preview []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	// Divided, since the product of sizes that a header claims can overflow.
+	if max(config.Width, config.Height) > maxPreviewSide {
+		return nil, fmt.Errorf("the picture is too large: %d x %d pixels, and the limit for a side is %d",
+			config.Width, config.Height, maxPreviewSide)
+	}
+	// Divided, since the product can overflow on a 32-bit machine.
 	if config.Width > maxPreviewMemory/perPixel/config.Height {
 		return nil, fmt.Errorf("the picture is too large: %d x %d pixels, and the limit for its kind is %d megapixels",
 			config.Width, config.Height, maxPreviewMemory/perPixel/1_000_000)
