@@ -13,6 +13,9 @@ from pathlib import Path
 
 import httpx
 import pytest
+from mcp.server.fastmcp import FastMCP
+
+import main
 
 HEADERS = {"Accept": "application/json, text/event-stream"}
 
@@ -23,12 +26,18 @@ class _Bridge(BaseHTTPRequestHandler):
     two_sends = threading.Barrier(2)
     downloading = threading.Event()
     end_the_download = threading.Event()
+    downloads_now: list[str] = []
+    most_downloads_at_once = 0
 
     def do_POST(self):  # noqa: N802
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/download":
+            self.downloads_now.append(asked["message_id"])
+            _Bridge.most_downloads_at_once = max(self.most_downloads_at_once, len(self.downloads_now))
             self.downloading.set()
             self.end_the_download.wait(timeout=20)
+            time.sleep(0.2)
+            self.downloads_now.remove(asked["message_id"])
             answer = {"success": False, "message": "gone"}
         else:
             self.two_sends.wait(timeout=10)
@@ -120,16 +129,44 @@ async def test_two_calls_at_once_with_one_id_each_get_their_own_answer(server):
     assert [answer["structuredContent"]["message_id"] for answer in answers] == ["id of one", "id of two"]
 
 
-async def test_other_calls_are_answered_while_a_voice_note_is_transcribed(server):
+@pytest.fixture
+def stalled_download():
+    """The bridge holds every download until the test ends it."""
+    _Bridge.downloading.clear()
+    _Bridge.end_the_download.clear()
+    _Bridge.most_downloads_at_once = 0
+    yield _Bridge
+    _Bridge.end_the_download.set()
+
+
+@pytest.mark.parametrize("tool", ["transcribe_audio", "download_media", "view_media"])
+async def test_other_calls_are_answered_while_a_download_stalls(server, stalled_download, tool):
+    media = {"message_id": "media-1", "chat_jid": "15550000001@s.whatsapp.net"}
     async with httpx.AsyncClient() as client:
-        note = {"message_id": "voice-1", "chat_jid": "15550000001@s.whatsapp.net", "force": True}
-        transcription = asyncio.create_task(
-            _call(client, server, 1, "tools/call", name="transcribe_audio", arguments=note)
+        slow = asyncio.create_task(_call(client, server, 1, "tools/call", name=tool, arguments=media))
+        assert await asyncio.to_thread(stalled_download.downloading.wait, 10)
+        assert (await _call(client, server, 2, "tools/list"))["tools"]
+        assert not slow.done()
+        stalled_download.end_the_download.set()
+        assert (await slow)["isError"] is False
+
+
+async def test_media_is_fetched_one_at_a_time(server, stalled_download):
+    stalled_download.end_the_download.set()
+    async with httpx.AsyncClient() as client:
+        await asyncio.gather(
+            *(
+                _call(client, server, i, "tools/call", name=tool, arguments={"message_id": f"m{i}", "chat_jid": "c"})
+                for i, tool in enumerate(["download_media", "view_media", "download_media"])
+            )
         )
-        try:
-            assert await asyncio.to_thread(_Bridge.downloading.wait, 10)
-            assert (await _call(client, server, 2, "tools/list"))["tools"]
-            assert not transcription.done()
-        finally:
-            _Bridge.end_the_download.set()
-        assert "Could not obtain the audio file" in (await transcription)["structuredContent"]["message"]
+    assert stalled_download.most_downloads_at_once == 1
+
+
+def test_no_tool_runs_on_the_event_loop(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    uploads = FastMCP("test")
+    main.register_upload_tool(uploads)
+    tools = [*main.mcp._tool_manager.list_tools(), *uploads._tool_manager.list_tools()]
+    assert [tool.name for tool in tools if not tool.is_async] == []
