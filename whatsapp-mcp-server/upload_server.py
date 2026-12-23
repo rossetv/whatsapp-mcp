@@ -22,8 +22,6 @@ from starlette.routing import Route
 
 import uploads
 
-# Longer than a ticket lives: the folder a used ticket leaves behind is what stops a second use.
-KEEP_SECONDS = 60 * 60
 RECEIVE_SECONDS = 5 * 60
 SWEEP_SECONDS = 60
 
@@ -77,15 +75,16 @@ async def upload(request: Request) -> JSONResponse:
     except (TimeoutError, ClientDisconnect):
         return _refuse(408, "The upload did not finish. Create a new link.")
     except OSError:
-        return _refuse(507, "There is no room for the file now. Try again in an hour.")
+        wait = uploads.KEEP_SECONDS // 60
+        return _refuse(507, f"There is no room for the file now. Create a new link in {wait} minutes.")
     finally:
         partial.unlink(missing_ok=True)
     return JSONResponse({"media_path": str(final), "bytes": size, "sha256": digest}, status_code=201)
 
 
 def sweep(files: Path) -> None:
-    """Delete every upload that is older than KEEP_SECONDS."""
-    oldest = time.time() - KEEP_SECONDS
+    """Delete every upload that is older than uploads.KEEP_SECONDS."""
+    oldest = time.time() - uploads.KEEP_SECONDS
     for folder in files.iterdir():
         with contextlib.suppress(OSError):
             if folder.lstat().st_mtime < oldest:

@@ -655,8 +655,8 @@ reachable without a login, so run it apart from everything else:
 | `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS` |
 | `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on |
 
-A file is stored as it came, never opened, never given back, and deleted after an
-hour. The check of its type protects the recipient from a mislabelled file; it is
+A file is stored as it came, never opened, never given back, and deleted after
+25 minutes. The check of its type protects the recipient from a mislabelled file; it is
 not a virus scan. When a client asks you to approve `send_file`, it shows the
 recipient and the name but not the content: approve only a file you asked for.
 

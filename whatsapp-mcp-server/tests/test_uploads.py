@@ -228,8 +228,9 @@ def test_the_sweep_deletes_old_uploads_and_not_what_a_link_points_to(tmp_path):
         folder.mkdir(parents=True)
         (folder / "a.jpg").write_bytes(JPEG)
     (files / "link").symlink_to(outside)
-    old = time.time() - upload_server.KEEP_SECONDS - 1
+    old, young = time.time() - 26 * 60, time.time() - 24 * 60
     os.utime(files / "old", (old, old))
+    os.utime(files / "new", (young, young))
     os.utime(files / "link", (old, old), follow_symlinks=False)
     upload_server.sweep(files)
     assert not (files / "old").exists() and (files / "new" / "a.jpg").exists()
@@ -237,7 +238,7 @@ def test_the_sweep_deletes_old_uploads_and_not_what_a_link_points_to(tmp_path):
 
 
 def test_a_used_ticket_cannot_outlive_the_mark_that_it_was_used():
-    assert upload_server.KEEP_SECONDS > uploads.TICKET_SECONDS + upload_server.RECEIVE_SECONDS
+    assert uploads.KEEP_SECONDS > uploads.TICKET_SECONDS + upload_server.RECEIVE_SECONDS
 
 
 def tool_names(server):
@@ -270,3 +271,20 @@ def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypa
     assert uploads.read_ticket(tmp_path, token) == "x'; echo owned; '.png"
     assert token not in "".join(p.name + p.read_text() for p in tmp_path.iterdir())
     assert main.create_upload_link("virus.exe")["success"] is False
+
+
+@pytest.mark.parametrize("uploads_on", [True, False])
+def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, uploads_on):
+    if uploads_on:
+        monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    else:
+        monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
+    answer = main.send_file("123", str(tmp_path / "gone.jpg"))
+    assert answer["success"] is False
+    assert ("create_upload_link" in answer["message"]) is uploads_on
+
+
+def test_the_link_says_how_long_the_file_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    assert "deleted after 25 minutes" in main.create_upload_link("a.png")["message"]

@@ -481,6 +481,11 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
 
     # Call the whatsapp_send_file function
     success, status_message, message_id = whatsapp_send_file(recipient, media_path, caption)
+    if not success and os.getenv("WHATSAPP_UPLOAD_URL") and not os.path.isfile(media_path):
+        status_message += (
+            f". An uploaded file is deleted after {uploads.KEEP_SECONDS // 60} minutes: if this was one, make a "
+            "new link with create_upload_link, upload the file again and send the media_path it answers with."
+        )
     return {"success": success, "message": status_message, "message_id": message_id}
 
 
@@ -508,7 +513,8 @@ def create_upload_link(filename: str) -> dict[str, Any]:
         "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
         "message": (
             "Replace FILE with the file's path and run the command once. It answers with the media_path for "
-            f"send_file. One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after an hour. If the "
+            f"send_file. One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after "
+            f"{uploads.KEEP_SECONDS // 60} minutes. If the "
             "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
             "Additional allowed domains."
         ),
