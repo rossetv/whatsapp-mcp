@@ -30,8 +30,8 @@ const (
 	previewTestChat  = "15551234567@s.whatsapp.net"
 )
 
-// previewServer serves the bridge's REST API with one stored message, whose attachment is file.
-func previewServer(t *testing.T, mediaType string, file []byte) func(maxDimension int) *httptest.ResponseRecorder {
+// previewStore holds one message, whose attachment is file.
+func previewStore(t *testing.T, mediaType string, file []byte) *MessageStore {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	messageStore := newTestMessageStore(t)
@@ -49,14 +49,25 @@ func previewServer(t *testing.T, mediaType string, file []byte) func(maxDimensio
 	original := downloadMediaData
 	downloadMediaData = func(*whatsmeow.Client, *MediaDownloader) ([]byte, error) { return file, nil }
 	t.Cleanup(func() { downloadMediaData = original })
+	return messageStore
+}
 
+func previewRequest(address string, maxDimension int) *http.Request {
+	body := fmt.Sprintf(`{"message_id":"picture","chat_jid":%q,"max_dimension":%d}`, previewTestChat, maxDimension)
+	request := httptest.NewRequest(http.MethodPost, address+"/api/preview", strings.NewReader(body))
+	request.RequestURI = "" // set for a server, and refused by a client
+	request.Header.Set("Authorization", "Bearer "+previewTestToken)
+	return request
+}
+
+// previewServer serves the bridge's REST API with one stored message, whose attachment is file.
+func previewServer(t *testing.T, mediaType string, file []byte) func(maxDimension int) *httptest.ResponseRecorder {
+	t.Helper()
+	messageStore := previewStore(t, mediaType, file)
 	mux := newRESTMux(newTestClient(&mockLIDStore{}), messageStore, 8080, previewTestToken, nil)
 	return func(maxDimension int) *httptest.ResponseRecorder {
-		body := fmt.Sprintf(`{"message_id":"picture","chat_jid":%q,"max_dimension":%d}`, previewTestChat, maxDimension)
-		request := httptest.NewRequest(http.MethodPost, "http://localhost:8080/api/preview", strings.NewReader(body))
-		request.Header.Set("Authorization", "Bearer "+previewTestToken)
 		answer := httptest.NewRecorder()
-		mux.ServeHTTP(answer, request)
+		mux.ServeHTTP(answer, previewRequest("http://localhost:8080", maxDimension))
 		return answer
 	}
 }
@@ -319,6 +330,27 @@ func TestPreviewDecodesOnePictureAtATime(t *testing.T) {
 	}
 	if _, err := previewFile(t.Context(), path, 256); err != nil {
 		t.Fatalf("nothing is shown once the first is done: %v", err)
+	}
+}
+
+func TestPreviewAnswersAfterTheServersWriteTimeout(t *testing.T) {
+	messageStore := previewStore(t, "image", greyJPEG(16, 16, 1, false))
+	server := httptest.NewUnstartedServer(newRESTMux(newTestClient(&mockLIDStore{}), messageStore, 8080, previewTestToken, nil))
+	server.Config.WriteTimeout = 100 * time.Millisecond
+	server.Start()
+	defer server.Close()
+
+	previewSlot <- struct{}{} // another picture is being decoded
+	time.AfterFunc(300*time.Millisecond, func() { <-previewSlot })
+	request := previewRequest(server.URL, 256)
+	request.Host = "localhost:8080"
+	answer, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatalf("no answer to a picture that had to wait: %v", err)
+	}
+	defer func() { _ = answer.Body.Close() }()
+	if answer.StatusCode != http.StatusOK {
+		t.Fatalf("answer = %d", answer.StatusCode)
 	}
 }
 

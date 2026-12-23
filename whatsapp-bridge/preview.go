@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"runtime/debug"
+	"time"
 
 	"go.mau.fi/whatsmeow"
 	_ "golang.org/x/image/webp" // registers the decoder
@@ -34,7 +35,9 @@ const (
 	maxPreviewMemory = 256 << 20
 	// maxProgressiveScans is well above the ten or so of a real progressive JPEG.
 	maxProgressiveScans = 30
-	previewQuality      = 85
+	// previewAnswerTimeout is as long as the MCP server waits; pictures queue for their turn.
+	previewAnswerTimeout = 2 * time.Minute
+	previewQuality       = 85
 )
 
 var (
@@ -61,6 +64,10 @@ func registerPreviewEndpoint(mux *http.ServeMux, auth func(http.HandlerFunc) htt
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
+		}
+
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(previewAnswerTimeout)); err != nil {
+			fmt.Printf("Warning: could not extend the preview deadline: %v\n", err)
 		}
 
 		refuse := func(status int, message string) {
