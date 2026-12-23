@@ -7,7 +7,7 @@ Everything works without settings. Neither program reads a `.env` file, so set t
 WHATSAPP_BRIDGE_PORT=9090 go run .
 ```
 
-```json
+```jsonc
 // The MCP server: in your client's config, beside "command" and "args"
 "env": { "WHATSAPP_API_URL": "http://localhost:9090/api" }
 ```
