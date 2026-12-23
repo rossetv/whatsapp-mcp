@@ -388,7 +388,8 @@ async def _send_in_turn(send: Callable[..., tuple[bool, str, str | None]], *args
         with anyio.fail_after(_TURN_SECONDS):
             await _send_turn.acquire()
     except TimeoutError:
-        return False, "Another file is still being sent. Nothing was sent; try again in a minute.", None
+        busy = "Another file is still being sent. Nothing was sent; try again in a minute."
+        return False, f"{busy} If it is the same file, look in list_messages first.", None
     try:
         return await _off_loop(send, *args)
     finally:
@@ -405,6 +406,8 @@ async def send_message(
     mentions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Send a WhatsApp message to a person or group. For group chats use the JID.
+
+    If the call times out or is cancelled, the message may have gone: look in list_messages before sending it again.
 
     Args:
         recipient: The recipient - either a phone number with country code but no + or other symbols,
@@ -494,6 +497,8 @@ async def send_file(recipient: str, media_path: str, caption: str = "", sha256: 
     When `caption` is provided, the file and text arrive as a single
     attachment-with-caption message (one bubble in the WA UI), instead of
     needing a separate follow-up send_message call. For group chats use the JID.
+
+    If the call times out or is cancelled, the message may have gone: look in list_messages before sending it again.
 
     Args:
         recipient: Either a phone number with country code (no + or symbols),
@@ -586,6 +591,8 @@ def register_upload_tool(server: FastMCP) -> None:
 @mcp.tool()
 async def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> dict[str, Any]:
     """Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.
+
+    If the call times out or is cancelled, the message may have gone: look in list_messages before sending it again.
 
     Args:
         recipient: The recipient - either a phone number with country code but no + or other symbols,
