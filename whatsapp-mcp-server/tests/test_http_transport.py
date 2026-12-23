@@ -18,14 +18,22 @@ HEADERS = {"Accept": "application/json, text/event-stream"}
 
 
 class _Bridge(BaseHTTPRequestHandler):
-    """Answers a send only once two are there, with an id made from its text."""
+    """Answers a send only once two are there, with an id made from its text, and holds a download until told."""
 
     two_sends = threading.Barrier(2)
+    downloading = threading.Event()
+    end_the_download = threading.Event()
 
     def do_POST(self):  # noqa: N802
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.two_sends.wait(timeout=10)
-        body = json.dumps({"success": True, "message": "sent", "message_id": f"id of {asked['message']}"}).encode()
+        if self.path == "/api/download":
+            self.downloading.set()
+            self.end_the_download.wait(timeout=20)
+            answer = {"success": False, "message": "gone"}
+        else:
+            self.two_sends.wait(timeout=10)
+            answer = {"success": True, "message": "sent", "message_id": f"id of {asked['message']}"}
+        body = json.dumps(answer).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -71,7 +79,7 @@ def server(tmp_path_factory):
 
 async def _call(client: httpx.AsyncClient, address: str, request_id: int, method: str, **params) -> dict:
     body = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
-    response = await client.post(address, json=body, headers=HEADERS, timeout=5)
+    response = await client.post(address, json=body, headers=HEADERS, timeout=10)
     assert response.status_code == 200, response.text
     return json.loads(next(line for line in response.text.splitlines() if line.startswith("data:"))[5:])["result"]
 
@@ -110,3 +118,18 @@ async def test_two_calls_at_once_with_one_id_each_get_their_own_answer(server):
             )
         )
     assert [answer["structuredContent"]["message_id"] for answer in answers] == ["id of one", "id of two"]
+
+
+async def test_other_calls_are_answered_while_a_voice_note_is_transcribed(server):
+    async with httpx.AsyncClient() as client:
+        note = {"message_id": "voice-1", "chat_jid": "15550000001@s.whatsapp.net", "force": True}
+        transcription = asyncio.create_task(
+            _call(client, server, 1, "tools/call", name="transcribe_audio", arguments=note)
+        )
+        try:
+            assert await asyncio.to_thread(_Bridge.downloading.wait, 10)
+            assert (await _call(client, server, 2, "tools/list"))["tools"]
+            assert not transcription.done()
+        finally:
+            _Bridge.end_the_download.set()
+        assert "Could not obtain the audio file" in (await transcription)["structuredContent"]["message"]

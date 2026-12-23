@@ -278,7 +278,7 @@ def test_provider_defaults_and_rejects_typos(monkeypatch):
         transcription.provider_name()
 
 
-def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http_provider, monkeypatch):
+async def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http_provider, monkeypatch):
     import main
 
     audio, post, _response = http_provider
@@ -286,16 +286,16 @@ def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http_provi
     download = Mock(return_value=str(audio))
     monkeypatch.setattr(main, "whatsapp_download_media", download)
     transcription.store_transcript(db, "voice1", "other@g.us", "wrong chat", "m.bin")
-    result = main.transcribe_audio("voice1", "chat@g.us")
+    result = await main.transcribe_audio("voice1", "chat@g.us")
     assert result["success"] and result["transcript"] == "[transcript (openai_compatible parakeet)] recognised words"
     assert _content(db, "voice1") == result["transcript"]
     assert _content(db, "voice1", "other@g.us").endswith("wrong chat")
     assert post.call_args.kwargs["headers"] == {}
     monkeypatch.setenv("WHATSAPP_TRANSCRIPTION_PROVIDER", "unavailable")
-    assert main.transcribe_audio("voice1", "chat@g.us")["transcript"] == result["transcript"]
+    assert (await main.transcribe_audio("voice1", "chat@g.us"))["transcript"] == result["transcript"]
     download.assert_called_once_with("voice1", "chat@g.us")
     monkeypatch.setenv("WHATSAPP_TRANSCRIPTION_PROVIDER", "openai_compatible")
-    assert main.transcribe_audio("voice1", "chat@g.us", force=True)["success"]
+    assert (await main.transcribe_audio("voice1", "chat@g.us", force=True))["success"]
     assert post.call_count == 2
 
 

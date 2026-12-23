@@ -373,10 +373,12 @@ def get_message_status(message_id: str, chat_jid: str) -> dict[str, Any]:
 _TURN_SECONDS = 60
 # One file at a time: each is held in memory while it is sent.
 _send_turn = anyio.Lock()
+# One transcription at a time: whisper.cpp loads its whole model for each.
+_transcription_turn = anyio.Lock()
 
 
-async def _off_loop(send: Callable[..., tuple[bool, str, str | None]], *args: Any) -> tuple[bool, str, str | None]:
-    """Run a blocking send in a worker thread, so other calls are answered meanwhile."""
+async def _off_loop(send: Callable[..., Any], *args: Any) -> Any:
+    """Run a blocking send, or other slow work, in a worker thread, so other calls are answered meanwhile."""
     # A cancel before the thread starts sends nothing; one after waits for the send to end.
     result = await anyio.to_thread.run_sync(send, *args)
     # A cancelled request has had its answer already, and a second one would stop the server.
@@ -684,7 +686,7 @@ def view_media(
 
 
 @mcp.tool()
-def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dict[str, Any]:
+async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dict[str, Any]:
     """Transcribe a WhatsApp voice note and return its text.
 
     Runs whisper.cpp locally by default, or sends audio to the operator's
@@ -705,6 +707,11 @@ def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dic
     Returns:
         A dictionary with success status and the transcript
     """
+    async with _transcription_turn:
+        return await _off_loop(_transcribe_audio, message_id, chat_jid, force)
+
+
+def _transcribe_audio(message_id: str, chat_jid: str, force: bool) -> dict[str, Any]:
     if not force:
         existing = transcription.stored_transcript(MESSAGES_DB_PATH, message_id, chat_jid)
         if existing:
