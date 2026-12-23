@@ -346,7 +346,7 @@ attachments sent by older bridge versions or prevent WhatsApp media expiry.
 
 - `recipient` (required): Phone number or group JID
 - `file_path` (required): Path to the file
-- `caption` (optional): Caption for the media
+- `caption` (optional): Caption for the media; an audio (.ogg) file takes none
 - `sha256` (optional): The file's SHA-256, taken before it was uploaded. A file
   that differs is not sent
 
@@ -371,7 +371,7 @@ uploads it, once, within 15 minutes; the answer holds the `media_path` for
 **Parameters:**
 
 - `filename` (required): The name the recipient sees. Accepted: JPEG, PNG, PDF,
-  MP4, MOV, OGG, DOCX, XLSX, PPTX, TXT and CSV, up to 32 MB
+  MP4, MOV, OGG (Opus), DOCX, XLSX, PPTX, TXT and CSV, up to 32 MB
 
 #### `send_audio_message`
 

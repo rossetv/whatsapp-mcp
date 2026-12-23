@@ -513,7 +513,7 @@ async def send_file(recipient: str, media_path: str, caption: str = "", sha256: 
                  server. When create_upload_link is available, use it to get a file
                  there and pass the media_path that the upload answers with.
         caption: Optional text rendered with the file as a caption. Omit for a
-                 bare attachment.
+                 bare attachment. An audio (.ogg) file takes no caption.
         sha256: Optional SHA-256 of the file as you had it before uploading (hex). A file
                 that differs is not sent. Never take it from the upload's answer.
 
@@ -551,6 +551,7 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     to send_file, with the sha256 the command's sha256sum printed (not the answer's),
     so that only your file is sent. Uploading sends nothing by itself. Make one link for each file.
     A picture must be a JPEG or PNG: convert WebP, HEIC or GIF first.
+    An .ogg file must be Ogg Opus.
 
     Args:
         filename: The file's name with its extension, as the recipient should see it

@@ -340,6 +340,18 @@ def test_a_picture_is_named_for_what_it_is():
     assert uploads.checked_name("a.jpeg", PNG) == "a.png"
 
 
+def ogg_page(first_packet):
+    """An Ogg stream's first page, holding one packet: a 27-byte header and a one-byte segment table."""
+    return b"OggS\0\x02" + bytes(20) + b"\x01" + bytes([len(first_packet)]) + first_packet
+
+
+def test_only_an_ogg_that_is_opus_is_taken():
+    assert uploads.checked_name("a.ogg", ogg_page(b"OpusHead" + bytes(11))) == "a.ogg"
+    for head in (ogg_page(b"\x01vorbis" + bytes(23)), b"OggS", bytes(28) + b"OpusHead"):
+        with pytest.raises(uploads.UploadError, match="Ogg Opus"):
+            uploads.checked_name("a.ogg", head)
+
+
 def test_open_tickets_are_limited_and_make_room_when_they_expire(tmp_path):
     for _ in range(uploads.MAX_LIVE_TICKETS):
         uploads.create_ticket(tmp_path, "a.png")
