@@ -1,7 +1,11 @@
 """Tests for WhatsApp MCP server functions."""
 
 from datetime import datetime
+from unittest.mock import Mock
 
+import requests
+
+import whatsapp
 from whatsapp import Chat, Contact, Message, chat_to_dict, contact_to_dict, msg_to_dict
 
 
@@ -233,3 +237,12 @@ class TestContactConversion:
         result = contact_to_dict(contact)
 
         assert result["name"] is None
+
+
+def test_a_download_does_not_wait_for_ever(monkeypatch):
+    post = Mock(side_effect=requests.ReadTimeout("no answer"))
+    monkeypatch.setattr(whatsapp.requests, "post", post)
+
+    assert whatsapp.download_media("m1", "15550000001@s.whatsapp.net") is None
+
+    assert post.call_args.kwargs.get("timeout") == (5, 120)
