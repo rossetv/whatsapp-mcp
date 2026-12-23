@@ -22,7 +22,7 @@ A chat you mark as unread on your phone still shows as read here.
 | `list_messages` | Finds messages by text, chat, sender or date, up to 500 at a time |
 | `get_message_context` | Shows the messages around one message |
 | `get_last_interaction` | Shows the last message with a contact |
-| `view_media` | Shows a picture, or the first frame of a video |
+| `view_media` | Shows a picture, shrunk to the size asked for; with FFmpeg, also the first frame of a video |
 | `download_media` | Saves an attachment and gives its path on your computer |
 | `transcribe_audio` | Turns a voice note into text; [set it up first](configuration.md#voice-notes) |
 

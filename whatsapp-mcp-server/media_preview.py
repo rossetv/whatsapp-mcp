@@ -5,10 +5,10 @@ but has no filesystem — Claude Desktop, a claude.ai chat — cannot open that
 path, so images and videos are unreachable for it even though the server has
 full access to the messages.
 
-This module turns a media file into JPEG bytes: an image as itself, a video as
-its first frame. Everything is downscaled first, because a single modern phone
-photo is several megabytes and would flood the context of whatever asked for
-it.
+This module turns a media file into JPEG bytes with ffmpeg: an image as itself, a
+video as its first frame. Everything is downscaled first, because a single modern
+phone photo is several megabytes and would flood the context of whatever asked for
+it. Without ffmpeg the bridge shrinks the picture instead (whatsapp.preview_media).
 """
 
 import shutil
@@ -17,10 +17,6 @@ from pathlib import Path
 
 # Voice notes are handled by transcription, not by rendering.
 AUDIO_SUFFIXES = frozenset({".ogg", ".opus", ".m4a", ".mp3", ".wav", ".aac", ".amr"})
-
-# Cap for handing a file back untouched when ffmpeg is unavailable. Above this
-# an image is large enough that returning it unscaled is the wrong answer.
-MAX_PASSTHROUGH_BYTES = 4_000_000
 
 DEFAULT_MAX_DIMENSION = 1024
 MIN_MAX_DIMENSION = 1
@@ -41,17 +37,15 @@ def ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
-def image_format_from_bytes(data: bytes) -> str | None:
-    """Return the display format for a supported image signature, if any."""
-    if data.startswith(b"\xff\xd8\xff"):
-        return "jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "gif"
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return "webp"
-    return None
+def check_viewable(path: str | Path) -> None:
+    """Refuse audio, and a video where ffmpeg is missing: the bridge shrinks only pictures."""
+    if is_audio(path):
+        raise PreviewError(
+            "This message is audio, not an image. Use transcribe_audio, then read "
+            "its stored transcript with list_messages."
+        )
+    if Path(path).suffix.lower() == ".mp4" and not ffmpeg_available():
+        raise PreviewError("This message is a video. Showing its first frame needs ffmpeg, which is not installed.")
 
 
 def validate_max_dimension(max_dimension: int) -> None:
@@ -100,29 +94,13 @@ def render_preview(
     """Return ``(image_bytes, image_format)`` for a media file.
 
     Raises:
-        PreviewError: for audio, for media ffmpeg cannot read, and when no
-            renderer is available and the file is too large to pass through.
+        PreviewError: for audio, and for media ffmpeg cannot read.
     """
     source = Path(path)
     validate_max_dimension(max_dimension)
-    if is_audio(source):
-        raise PreviewError(
-            "This message is audio, not an image. Use transcribe_audio, then read "
-            "its stored transcript with list_messages."
-        )
+    check_viewable(source)
     if not source.is_file():
         raise PreviewError(f"Media file not found: {source}")
-
-    if not ffmpeg_available():
-        # The bridge gives images generated .jpg names, even when their bytes
-        # are PNG, GIF, or WebP. Bound the read before trusting the magic bytes.
-        if source.stat().st_size <= MAX_PASSTHROUGH_BYTES:
-            with source.open("rb") as media_file:
-                data = media_file.read(MAX_PASSTHROUGH_BYTES + 1)
-            if len(data) <= MAX_PASSTHROUGH_BYTES:
-                if image_format := image_format_from_bytes(data):
-                    return data, image_format
-        raise PreviewError("ffmpeg is required to render media that is not a supported image at a size worth returning")
 
     destination = Path(work_dir or source.parent) / f"{source.stem}.preview.jpg"
     try:
