@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import errno
 import hashlib
 import json
@@ -21,31 +22,39 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"p" * 100
 SERVER = Path(upload_server.__file__)
 
 
-@pytest.fixture(scope="module")
-def server(tmp_path_factory):
+@contextlib.contextmanager
+def running(tickets, files, address, log):
     """The real process on a real socket."""
-    root = tmp_path_factory.mktemp("up")
-    tickets, files, address = root / "t", root / "f", Path("/tmp") / f"wa-up-{os.getpid()}.sock"
-    tickets.mkdir()
-    files.mkdir()
     env = {
         "PATH": os.environ["PATH"],
         "WHATSAPP_UPLOAD_TICKETS": str(tickets),
         "WHATSAPP_UPLOAD_FILES": str(files),
         "WHATSAPP_UPLOAD_SOCKET": str(address),
     }
-    with open(root / "log", "wb") as log:
-        process = subprocess.Popen([sys.executable, str(SERVER)], env=env, stdout=log, stderr=log)
-    deadline = time.time() + 15
-    while not address.exists():
-        assert process.poll() is None and time.time() < deadline, "the server did not start"
-        time.sleep(0.05)
-    with httpx.Client(transport=httpx.HTTPTransport(uds=str(address)), base_url="http://upload") as client:
-        client.socket_path, client.log = str(address), root / "log"
+    with open(log, "wb") as out:
+        process = subprocess.Popen([sys.executable, str(SERVER)], env=env, stdout=out, stderr=out)
+    try:
+        deadline = time.time() + 15
+        while not address.is_socket():
+            assert process.poll() is None and time.time() < deadline, "the server did not start"
+            time.sleep(0.05)
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(address)), base_url="http://upload") as client:
+            client.socket_path, client.log = str(address), log
+            yield client
+    finally:
+        process.terminate()
+        process.wait(10)
+        address.unlink(missing_ok=True)
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    root = tmp_path_factory.mktemp("up")
+    tickets, files, address = root / "t", root / "f", Path("/tmp") / f"wa-up-{os.getpid()}.sock"
+    tickets.mkdir()
+    files.mkdir()
+    with running(tickets, files, address, root / "log") as client:
         yield client, tickets, files
-    process.terminate()
-    process.wait(10)
-    address.unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)
@@ -73,6 +82,16 @@ def wait_for(condition):
 
 def logged(client, since):
     return client.log.read_text()[len(since) :].splitlines()
+
+
+def begin(client, token, length=99999):
+    """A connection with an upload that has sent only its start."""
+    connection = socket.socket(socket.AF_UNIX)
+    connection.settimeout(5)
+    connection.connect(client.socket_path)
+    head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: {length}\r\n\r\n"
+    connection.sendall(head.encode() + JPEG)
+    return connection
 
 
 def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
@@ -150,11 +169,11 @@ def test_an_upload_that_breaks_off_leaves_nothing(server):
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, "broken.jpg")
     since = client.log.read_text()
-    with socket.socket(socket.AF_UNIX) as connection:
-        connection.connect(client.socket_path)
-        head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
-        connection.sendall(head.encode() + JPEG)
+    with begin(client, token):
         wait_for(lambda: stored(files) != before)
+        [arriving] = set(stored(files)) - set(before)
+        # Nothing can read it, so nothing can send it before it has been checked.
+        assert arriving.stat().st_mode & 0o777 == 0o200
     wait_for(lambda: logged(client, since))
     wait_for(lambda: stored(files) == before)
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: cut off or timed out, {len(JPEG)} bytes"]
@@ -179,6 +198,50 @@ def test_another_upload_gets_in_while_many_are_in_progress(server):
         for connection in in_progress:
             connection.close()
     wait_for(lambda: len(stored(files)) == len(before) + 1)
+
+
+def test_an_upload_too_many_is_turned_away_and_keeps_its_link(server):
+    client, tickets, files = server
+    before = stored(files)
+    in_progress = []
+    try:
+        for count in range(1, 65):
+            token, _ = uploads.create_ticket(tickets, "open.jpg")
+            in_progress.append(begin(client, token))
+            wait_for(lambda: len(stored(files)) == len(before) + count)
+            for path in tickets.glob("*.json"):
+                path.unlink()  # or the limit on open links is what gets tried
+        token, _ = uploads.create_ticket(tickets, "one-more.jpg")
+        assert put(client, token, JPEG).status_code == 503
+    finally:
+        for connection in in_progress:
+            connection.close()
+    wait_for(lambda: len(stored(files)) == len(before))
+    assert put(client, token, JPEG).status_code == 201
+
+
+def test_a_refusal_waits_for_the_sender_to_hear_it_but_not_for_the_whole_file(server):
+    client, _, _ = server
+    with begin(client, "A" * 43, 2**24) as connection:
+        answer = b""
+        while not answer.endswith(b"}"):
+            answer += connection.recv(1024)
+        assert answer.startswith(b"HTTP/1.1 404")
+        # Still open: a sender that is mid-write is not cut off before it has read the answer.
+        connection.settimeout(0.2)
+        with pytest.raises(TimeoutError):
+            connection.recv(1024)
+        connection.settimeout(5)
+        with pytest.raises(OSError):
+            for _ in range(256):
+                connection.sendall(b"a" * 65536)
+
+
+def test_a_refusal_ends_within_a_moment_when_nothing_more_comes(server):
+    client, _, _ = server
+    with begin(client, "A" * 43) as connection:
+        while connection.recv(1024):
+            pass
 
 
 async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch, capsys):
@@ -295,13 +358,50 @@ def test_the_sweep_deletes_old_uploads_and_not_what_a_link_points_to(tmp_path):
         folder.mkdir(parents=True)
         (folder / "a.jpg").write_bytes(JPEG)
     (files / "link").symlink_to(outside)
+    (files / "stray").write_bytes(JPEG)
+    (files / "old" / "shut").mkdir()
+    (files / "old" / "shut" / "a.jpg").write_bytes(JPEG)
+    (files / "old" / "shut").chmod(0)
     old, young = time.time() - 26 * 60, time.time() - 24 * 60
     os.utime(files / "old", (old, old))
+    os.utime(files / "stray", (old, old))
     os.utime(files / "new", (young, young))
     os.utime(files / "link", (old, old), follow_symlinks=False)
     upload_server.sweep(files)
-    assert not (files / "old").exists() and (files / "new" / "a.jpg").exists()
+    assert sorted(p.name for p in files.iterdir()) == ["new"] and (files / "new" / "a.jpg").exists()
     assert (outside / "a.jpg").exists()
+
+
+def test_a_restart_clears_what_was_left_and_keeps_used_links_used(tmp_path):
+    tickets, files, outside = tmp_path / "t", tmp_path / "f", tmp_path / "outside"
+    for folder in (tickets, files, outside):
+        folder.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    outside.chmod(0o755)
+    used, _ = uploads.create_ticket(tickets, "a.jpg")
+    spoiled, _ = uploads.create_ticket(tickets, "b.jpg")
+    kept = files / uploads.ticket_id(used)
+    kept.mkdir(mode=0o700)
+    (kept / "a.jpg").write_bytes(JPEG)
+    (files / uploads.ticket_id(spoiled)).mkdir(mode=0)
+    (files / ("0" * 64)).mkdir()  # its ticket is gone
+    (files / "stray").write_bytes(JPEG)
+    (files / ("n" * 255)).write_bytes(JPEG)
+    (files / "link").symlink_to(outside)
+    (files / "shut" / "inner").mkdir(parents=True)
+    (files / "shut" / "inner" / "link").symlink_to(outside)
+    (files / "shut" / "inner").chmod(0)
+    (files / "shut").chmod(0)
+    (files / "nested" / "inner" / "innermost").mkdir(parents=True)
+    address = Path("/tmp") / f"wa-re-{os.getpid()}.sock"
+    (address / "inner").mkdir(parents=True)
+    (address / "inner" / "link").symlink_to(outside)
+
+    with running(tickets, files, address, tmp_path / "log") as client:
+        assert [p.name for p in files.iterdir()] == [kept.name]
+        assert (kept / "a.jpg").read_bytes() == JPEG
+        assert put(client, used, JPEG).status_code == 404
+    assert (outside / "keep.txt").read_text() == "keep" and outside.stat().st_mode & 0o777 == 0o755
 
 
 def test_a_used_ticket_cannot_outlive_the_mark_that_it_was_used():

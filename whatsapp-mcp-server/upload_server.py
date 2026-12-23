@@ -10,7 +10,8 @@ import asyncio
 import contextlib
 import hashlib
 import os
-import shutil
+import secrets
+import stat
 import sys
 import time
 from pathlib import Path
@@ -27,14 +28,30 @@ RECEIVE_SECONDS = 5 * 60
 SWEEP_SECONDS = 60
 
 
+class _Refusal(JSONResponse):
+    """Stays open until the proxy has it: closed while the file still comes in, the answer is lost."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+        await send({"type": "http.response.body", "body": self.body, "more_body": True})
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(1):
+                # Without reading, the proxy's writes stop and it turns to the answer, then closes.
+                for _ in range(4):
+                    await asyncio.sleep(0.01)
+                    if (await receive())["type"] == "http.disconnect":
+                        break
+        await send({"type": "http.response.body", "body": b""})
+
+
 def _refuse(status: int, reason: str) -> JSONResponse:
-    return JSONResponse({"error": reason}, status_code=status, headers={"Connection": "close"})
+    return _Refusal({"error": reason}, status_code=status, headers={"Connection": "close"})
 
 
 async def _receive(request: Request, partial: Path) -> tuple[bytes, int, str]:
     """Stream the body into a new file and return its first bytes, size and SHA-256."""
     head, size, digest = b"", 0, hashlib.sha256()
-    descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o200)
     with open(descriptor, "wb") as file:
         async with asyncio.timeout(RECEIVE_SECONDS):
             async for chunk in request.stream():
@@ -83,6 +100,8 @@ async def upload(request: Request) -> JSONResponse:
     try:
         head, size, digest = await _receive(request, partial)
         final = folder / uploads.checked_name(name, head)
+        # Unreadable until here, so that nothing can send a file that is not checked yet.
+        partial.chmod(0o600)
         partial.rename(final)
     except uploads.UploadError as exc:
         return refuse(415, "refused type", f"{exc} The link is used up; create a new one.")
@@ -99,13 +118,60 @@ async def upload(request: Request) -> JSONResponse:
     return JSONResponse({"media_path": str(final), "bytes": size, "sha256": digest}, status_code=201)
 
 
+async def admit(request: Request) -> JSONResponse:
+    # Turned away before the link is looked at, so that it still works afterwards.
+    if request.app.state.places.locked():
+        return _refuse(503, "The upload service is busy. Try the same command again in a minute.")
+    async with request.app.state.places:
+        return await upload(request)
+
+
+def _unlock(path: Path) -> bool:
+    """Say whether this is a folder, and make it one that can be emptied and moved."""
+    folder = stat.S_ISDIR(path.lstat().st_mode)
+    if folder:
+        path.chmod(0o700)
+    return folder
+
+
+def _remove(path: Path) -> None:
+    """Delete whatever is at this path, however it was left, without following a link."""
+    if not _unlock(path):
+        path.unlink()
+        return
+    # Inner folders are moved up and not walked into, so that no depth of them is too much.
+    waiting = list(path.iterdir())
+    while waiting:
+        entry = waiting.pop()
+        if _unlock(entry):
+            for child in entry.iterdir():
+                _unlock(child)
+                waiting.append(child.rename(path / secrets.token_hex(16)))
+            entry.rmdir()
+        else:
+            entry.unlink()
+    path.rmdir()
+
+
+def clear(tickets: Path, files: Path) -> None:
+    """Empty the folder of uploads, but for what keeps a link that is still open from a second use."""
+    with contextlib.suppress(OSError):  # not ours to change where somebody else made the folder
+        files.chmod(files.stat().st_mode | stat.S_IRWXU)
+    open_ids = {p.stem for p in tickets.glob("*.json") if uploads.open_ticket(tickets, p.stem)}
+    for entry in files.iterdir():
+        with contextlib.suppress(OSError):
+            mode = entry.lstat().st_mode
+            if not (entry.name in open_ids and stat.S_ISDIR(mode) and mode & stat.S_IRWXU == stat.S_IRWXU):
+                _remove(entry)
+
+
 def sweep(files: Path) -> None:
     """Delete every upload that is older than uploads.KEEP_SECONDS."""
     oldest = time.time() - uploads.KEEP_SECONDS
-    for folder in files.iterdir():
+    for entry in files.iterdir():
         with contextlib.suppress(OSError):
-            if folder.lstat().st_mtime < oldest:
-                shutil.rmtree(folder)
+            if entry.lstat().st_mtime < oldest:
+                _remove(entry)
 
 
 def create_app(tickets: Path, files: Path) -> Starlette:
@@ -116,19 +182,24 @@ def create_app(tickets: Path, files: Path) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(_: Starlette):
+        clear(tickets, files)
         sweeper = asyncio.create_task(keep_sweeping())
         yield
         sweeper.cancel()
 
-    app = Starlette(routes=[Route("/upload", upload, methods=["PUT"])], lifespan=lifespan)
+    app = Starlette(routes=[Route("/upload", admit, methods=["PUT"])], lifespan=lifespan)
     app.state.tickets, app.state.files = tickets, files
+    app.state.places = asyncio.Semaphore(64)
     return app
 
 
 if __name__ == "__main__":
+    address = Path(os.environ["WHATSAPP_UPLOAD_SOCKET"])
+    with contextlib.suppress(FileNotFoundError):
+        _remove(address)
     uvicorn.run(
         create_app(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), Path(os.environ["WHATSAPP_UPLOAD_FILES"])),
-        uds=os.environ["WHATSAPP_UPLOAD_SOCKET"],
+        uds=str(address),
         # Named, so that no parser written in C comes in when a package that holds one is installed.
         http="h11",
         loop="asyncio",
@@ -136,7 +207,8 @@ if __name__ == "__main__":
         access_log=False,
         server_header=False,
         # Room for many uploads at once within 256 MB, with up to 128 MB of files kept in memory.
-        limit_concurrency=64,
+        # Above the 64 places, so that a refusal can still be said: this one only drops.
+        limit_concurrency=128,
         timeout_keep_alive=5,
         # Errors and the upload lines only.
         log_level="error",
