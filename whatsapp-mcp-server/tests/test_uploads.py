@@ -444,6 +444,21 @@ def test_a_ticket_that_cannot_be_read_does_not_stop_the_start(tmp_path):
         assert put(client, token, JPEG).status_code == 201
 
 
+def test_a_folder_dated_a_little_ahead_stays_and_its_link_stays_used(tmp_path):
+    tickets, files = tmp_path / "t", tmp_path / "f"
+    tickets.mkdir()
+    files.mkdir()
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    used = files / uploads.ticket_id(token)
+    used.mkdir(mode=0o700)
+    # As after the clock is set back.
+    ahead = time.time() + 5
+    os.utime(used, (ahead, ahead))
+    with running(tickets, files, Path("/tmp") / f"wa-ah-{os.getpid()}.sock", tmp_path / "log") as client:
+        assert put(client, token, JPEG).status_code == 404
+    assert used.is_dir()
+
+
 def test_a_socket_setting_that_names_no_sock_file_stops_the_start_and_deletes_nothing(tmp_path):
     named = tmp_path / "sock"
     named.mkdir()

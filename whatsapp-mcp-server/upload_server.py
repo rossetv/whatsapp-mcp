@@ -165,7 +165,8 @@ def sweep(files: Path) -> None:
             info = entry.lstat()
             sound = named and stat.S_ISDIR(info.st_mode) and info.st_mode & stat.S_IRWXU == stat.S_IRWXU
             # Kept longer than a link lives, so that the folder of a used one stops a second use.
-            if not (sound and 0 <= time.time() - info.st_mtime <= uploads.KEEP_SECONDS) and (named or mount):
+            # Ahead of now counts too: a clock set back must not free a link just used.
+            if not (sound and abs(time.time() - info.st_mtime) <= uploads.KEEP_SECONDS) and (named or mount):
                 _remove(entry)
 
 
