@@ -1,7 +1,10 @@
 import os
+import re
 import signal
 import sys
 import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP, Image
@@ -9,6 +12,7 @@ from pydantic import Field
 
 import media_preview
 import transcription
+import uploads
 from mcp_config import resolve_host, resolve_port, resolve_transport
 from parent_watchdog import install_stdio_parent_watchdog
 from whatsapp import (
@@ -464,7 +468,9 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
     Args:
         recipient: Either a phone number with country code (no + or symbols),
                  or a JID (e.g., "123456789@s.whatsapp.net" or "123456789@g.us")
-        media_path: Absolute path to the media file (image, video, document)
+        media_path: Absolute path to the media file (image, video, document) on the
+                 server. When create_upload_link is available, use it to get a file
+                 there and pass the media_path that the upload answers with.
         caption: Optional text rendered with the file as a caption. Omit for a
                  bare attachment.
 
@@ -476,6 +482,50 @@ def send_file(recipient: str, media_path: str, caption: str = "") -> dict[str, A
     # Call the whatsapp_send_file function
     success, status_message, message_id = whatsapp_send_file(recipient, media_path, caption)
     return {"success": success, "message": status_message, "message_id": message_id}
+
+
+def create_upload_link(filename: str) -> dict[str, Any]:
+    """Get a one-time way to put a picture or file from your own sandbox on this server, so send_file can send it.
+
+    Run the returned command where the file is, then pass the media_path it prints
+    to send_file. Uploading sends nothing by itself. Make one link for each file.
+    A picture must be a JPEG or PNG: convert WebP, HEIC or GIF first.
+
+    Args:
+        filename: The file's name with its extension, as the recipient should see it
+
+    Returns:
+        A dictionary with success, the command to run, when it expires, and what is accepted
+    """
+    try:
+        token, expires = uploads.create_ticket(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), filename)
+    except uploads.UploadError as exc:
+        return {"success": False, "message": str(exc)}
+    url = os.environ["WHATSAPP_UPLOAD_URL"]
+    return {
+        "success": True,
+        "command": f"curl -sS --fail-with-body -T FILE -H 'X-Upload-Token: {token}' '{url}'",
+        "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
+        "message": (
+            "Replace FILE with the file's path and run the command once. It answers with the media_path for "
+            f"send_file. One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after an hour. If the "
+            "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
+            "Additional allowed domains."
+        ),
+    }
+
+
+def register_upload_tool(server: FastMCP) -> None:
+    """Offer create_upload_link only where an upload_server is set up."""
+    url = os.getenv("WHATSAPP_UPLOAD_URL", "")
+    if not url:
+        return
+    # The address goes into a shell command.
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?/upload", url):
+        raise ValueError(f"Invalid WHATSAPP_UPLOAD_URL={url!r}; it must be https://<host>/upload")
+    if not os.path.isdir(os.getenv("WHATSAPP_UPLOAD_TICKETS", "")):
+        raise ValueError("WHATSAPP_UPLOAD_TICKETS must be a folder when WHATSAPP_UPLOAD_URL is set")
+    server.add_tool(create_upload_link)
 
 
 @mcp.tool()
@@ -641,6 +691,7 @@ if __name__ == "__main__":
     # The localhost default keeps a remote server unreachable until explicitly opened up.
     try:
         transport = resolve_transport(os.getenv("WHATSAPP_MCP_TRANSPORT"))
+        register_upload_tool(mcp)
         if transport != "stdio":
             mcp.settings.host = resolve_host(os.getenv("WHATSAPP_MCP_HOST"))
             mcp.settings.port = resolve_port(os.getenv("WHATSAPP_MCP_PORT"))

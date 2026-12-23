@@ -24,6 +24,8 @@ whatsapp-mcp/
 ├── whatsapp-mcp-server/    # Python MCP server — exposes tools to AI clients
 │   ├── main.py             # FastMCP tool definitions
 │   ├── whatsapp.py         # DB queries + bridge HTTP client
+│   ├── uploads.py          # One-time upload tickets, accepted file types
+│   ├── upload_server.py    # Receives uploads; internet-facing, runs apart, never imports the rest
 │   └── audio.py            # FFmpeg helpers
 └── .github/                # CI, release, security workflows
 ```
@@ -86,6 +88,10 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_BRIDGE_TOKEN` | generated next to `WHATSMEOW_DB_PATH` as `.bridge-token` | Bearer token required for bridge REST calls |
 | `WHATSAPP_HUB_URL` | `http://localhost:8767/ui/whatsapp` | AutoHub status/pairing page opened by macOS bridge notifications |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Path-list of directories allowed for outbound media files |
+| `WHATSAPP_UPLOAD_URL` | unset (no `create_upload_link`) | MCP server: public `https://<host>/upload` address of `upload_server.py` |
+| `WHATSAPP_UPLOAD_TICKETS` | unset | MCP server and upload server: folder for one-time tickets |
+| `WHATSAPP_UPLOAD_FILES` | unset | Upload server: folder for received files; must be in `WHATSAPP_MEDIA_ROOTS` at the same path |
+| `WHATSAPP_UPLOAD_SOCKET` | unset | Upload server: unix socket to listen on |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` (whatsmeow default) | Linked-device label shown in WhatsApp > Linked Devices. Applied at pair time only (`store.DeviceProps.Os`); re-pair to change |
 | `WHATSAPP_MCP_TRANSPORT` | `stdio` | MCP transport to serve clients: `stdio`, `http`, or `sse` |
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Bind address for the `http`/`sse` transports |

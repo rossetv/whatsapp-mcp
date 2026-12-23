@@ -357,6 +357,18 @@ additional absolute directories.
 For documents, recipients receive only the filename portion of `file_path`;
 parent directories are not exposed.
 
+#### `create_upload_link`
+
+For a client that runs somewhere else, such as claude.ai, and has no way to put a
+file on the server. It returns a `curl` command that uploads one file, once,
+within 15 minutes; the answer holds the `media_path` for `send_file`. The tool is
+there only when [uploads are set up](#uploads-from-another-machine).
+
+**Parameters:**
+
+- `filename` (required): The name the recipient sees. Accepted: JPEG, PNG, PDF,
+  MP4, MOV, OGG, DOCX, XLSX, PPTX, TXT and CSV, up to 32 MB
+
 #### `send_audio_message`
 
 Send a voice message (automatically converts to Opus .ogg format).
@@ -556,6 +568,7 @@ Copy `.env.example` to `.env` and configure as needed:
 | `WHATSAPP_BRIDGE_TOKEN` | generated next to `WHATSMEOW_DB_PATH` as `.bridge-token` | Bearer token for bridge REST calls; also signed onto outbound webhook POSTs |
 | `WHATSAPP_HUB_URL` | `http://localhost:8767/ui/whatsapp` | AutoHub status/pairing page opened by macOS bridge notifications |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox`     | Path-list of directories allowed for outbound media files |
+| `WHATSAPP_UPLOAD_*`    | unset                                    | See [Uploads from another machine](#uploads-from-another-machine) |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` (whatsmeow default)          | Label shown for this connection under WhatsApp > Linked Devices. Set to a recognisable name. Applies at pair time only (re-pair to change) |
 | `WHATSAPP_MCP_TRANSPORT` | `stdio`                                | MCP transport to serve clients: `stdio`, `http`, or `sse` |
 | `WHATSAPP_MCP_HOST`    | `127.0.0.1`                              | Bind address for the `http`/`sse` transports |
@@ -623,6 +636,29 @@ Outbound `media_path` values are confined to `WHATSAPP_MEDIA_ROOTS`. The default
 outbox is `~/.local/share/whatsapp-mcp/outbox`, created on bridge startup. Move
 files there before calling `send_file` or `send_audio_message`, or set
 `WHATSAPP_MEDIA_ROOTS` to a colon-separated list of absolute directories.
+
+#### Uploads from another machine
+
+`upload_server.py` receives the files for `create_upload_link`. It has to be
+reachable without a login, so run it apart from everything else:
+
+- as a process or container of its own, with no network and none of the bridge's
+  store. It listens on a unix socket;
+- behind a proxy that passes on `PUT /upload` alone, over HTTPS;
+- with the tickets folder read-only to it, and the files folder read-only to the
+  bridge. Both are best kept in memory (`tmpfs`, `noexec`).
+
+| Variable | Read by | Purpose |
+|---|---|---|
+| `WHATSAPP_UPLOAD_URL` | MCP server | Public address, `https://<host>/upload`. Unset: no tool |
+| `WHATSAPP_UPLOAD_TICKETS` | both | Folder where the MCP server leaves tickets |
+| `WHATSAPP_UPLOAD_FILES` | upload server | Folder for the files. Must have the same path for the bridge, and be in `WHATSAPP_MEDIA_ROOTS` |
+| `WHATSAPP_UPLOAD_SOCKET` | upload server | The unix socket to listen on |
+
+A file is stored as it came, never opened, never given back, and deleted after an
+hour. The check of its type protects the recipient from a mislabelled file; it is
+not a virus scan. When a client asks you to approve `send_file`, it shows the
+recipient and the name but not the content: approve only a file you asked for.
 
 ### Connection status and phone linking
 
