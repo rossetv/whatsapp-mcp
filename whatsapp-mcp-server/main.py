@@ -74,7 +74,9 @@ from whatsapp import (
 
 # Initialize FastMCP server. Env-var handling is deferred to the __main__ block
 # so importing this module never parses env vars or exits the process.
-mcp = FastMCP("whatsapp")
+# No sessions: a client may keep an id that this server no longer has. Not json_response either: the pings of an
+# event stream are what keeps a proxy from giving up on a slow tool.
+mcp = FastMCP("whatsapp", stateless_http=True)
 
 PreviewDimension = Annotated[
     int,
