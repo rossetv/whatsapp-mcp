@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 from unittest.mock import Mock
 
+import anyio
 import pytest
 
 import transcription
@@ -297,6 +298,25 @@ async def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http
     monkeypatch.setenv("WHATSAPP_TRANSCRIPTION_PROVIDER", "openai_compatible")
     assert (await main.transcribe_audio("voice1", "chat@g.us", force=True))["success"]
     assert post.call_count == 2
+
+
+async def test_a_stored_transcript_does_not_wait_for_another_voice_note(db, monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "MESSAGES_DB_PATH", db)
+    assert transcription.store_transcript(db, "voice1", "chat@g.us", "earlier words", "m.bin")
+
+    async def another_voice_note(task_status):
+        async with main._transcription_turn:
+            task_status.started()
+            await anyio.sleep_forever()
+
+    async with anyio.create_task_group() as others:
+        await others.start(another_voice_note)
+        with anyio.fail_after(5):
+            result = await main.transcribe_audio("voice1", "chat@g.us")
+        others.cancel_scope.cancel()
+    assert result["success"] and result["transcript"].endswith("earlier words")
 
 
 def test_subprocess_timeout_becomes_tool_error(monkeypatch):

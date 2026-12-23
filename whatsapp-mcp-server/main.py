@@ -732,15 +732,21 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
     Returns:
         A dictionary with success status and the transcript
     """
+    # Looked for here too, so that it need not wait for another voice note.
+    if not force and (stored := await _off_loop(_stored_transcript, message_id, chat_jid)):
+        return stored
     async with _transcription_turn:
         return await _off_loop(_transcribe_audio, message_id, chat_jid, force)
 
 
+def _stored_transcript(message_id: str, chat_jid: str) -> dict[str, Any] | None:
+    existing = transcription.stored_transcript(MESSAGES_DB_PATH, message_id, chat_jid)
+    return {"success": True, "message": "Transcript already stored", "transcript": existing} if existing else None
+
+
 def _transcribe_audio(message_id: str, chat_jid: str, force: bool) -> dict[str, Any]:
-    if not force:
-        existing = transcription.stored_transcript(MESSAGES_DB_PATH, message_id, chat_jid)
-        if existing:
-            return {"success": True, "message": "Transcript already stored", "transcript": existing}
+    if not force and (stored := _stored_transcript(message_id, chat_jid)):
+        return stored
 
     # WhatsApp expires media server-side after a few weeks, so the file has to
     # be on disk. This is a no-op when the bridge already downloaded it.
