@@ -12,7 +12,8 @@ from typing import Annotated, Any
 
 import anyio
 import uvicorn
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.mcpserver import Context, Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import Field
 
 import media_preview
@@ -78,21 +79,28 @@ from whatsapp import (
     send_reaction as whatsapp_send_reaction,
 )
 
-# Initialize FastMCP server. Env-var handling is deferred to the __main__ block
+
+# Initialize the MCP server. Env-var handling is deferred to the __main__ block
 # so importing this module never parses env vars or exits the process.
-# No sessions: a client may keep an id that this server no longer has. Not json_response either: the pings of an
-# event stream are what keeps a proxy from giving up on a slow tool.
-mcp = FastMCP("whatsapp", stateless_http=True)
+class _Server(MCPServer):
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None) -> Any:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as exc:
+            # The library keeps a failure's words from the client, and they are what says what to do about it.
+            raise ToolError(f"{exc}: {exc.__cause__}") from exc.__cause__
+
+
+mcp = _Server("whatsapp")
 
 # One picture, video or document at a time: each can take much memory, and a stalled one a thread.
 _media_turn = anyio.Lock()
 
 
-def _tool(turn: anyio.Lock | None = None, server: FastMCP = mcp) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Offer a plain function as a tool that runs in a worker thread, one at a time with those that share its turn.
-
-    FastMCP itself would run it on the event loop, and answer no other call until it ended.
-    """
+def _tool(
+    turn: anyio.Lock | None = None, server: MCPServer = mcp
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Offer a plain function as a tool that runs in a worker thread, one at a time with those that share its turn."""
 
     def register(function: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(function)
@@ -627,7 +635,7 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     }
 
 
-def register_upload_tool(server: FastMCP) -> None:
+def register_upload_tool(server: MCPServer) -> None:
     """Offer create_upload_link only where an upload_server is set up."""
     url = os.getenv("WHATSAPP_UPLOAD_URL", "")
     if not url:
@@ -820,12 +828,16 @@ def _transcribe_audio(message_id: str, chat_jid: str, force: bool) -> dict[str, 
 _KEEP_ALIVE_SECONDS = 20 * 60
 
 
-async def _serve_http() -> None:
+async def _serve_http(host: str, port: int) -> None:
     """Serve http as mcp.run does, which has no setting for how long an idle connection is kept."""
     config = uvicorn.Config(
-        mcp.streamable_http_app(),
-        host=mcp.settings.host,
-        port=mcp.settings.port,
+        # No sessions: a client may keep an id that this server no longer has. Not json_response either: the pings
+        # of an event stream are what keeps a proxy from giving up on a slow tool.
+        # The app's own `host` stays at its default, which admits only localhost Host and Origin headers: a proxy in
+        # front has to send one, whatever address is listened on.
+        mcp.streamable_http_app(stateless_http=True),
+        host=host,
+        port=port,
         log_level=mcp.settings.log_level.lower(),
         timeout_keep_alive=_KEEP_ALIVE_SECONDS,
     )
@@ -851,11 +863,11 @@ if __name__ == "__main__":
         transport = resolve_transport(os.getenv("WHATSAPP_MCP_TRANSPORT"))
         register_upload_tool(mcp)
         if transport != "stdio":
-            mcp.settings.host = resolve_host(os.getenv("WHATSAPP_MCP_HOST"))
-            mcp.settings.port = resolve_port(os.getenv("WHATSAPP_MCP_PORT"))
+            host = resolve_host(os.getenv("WHATSAPP_MCP_HOST"))
+            port = resolve_port(os.getenv("WHATSAPP_MCP_PORT"))
             # stdout is reserved for the protocol on stdio; log startup to stderr.
             print(
-                f"WhatsApp MCP server listening on {mcp.settings.host}:{mcp.settings.port} via {transport}",
+                f"WhatsApp MCP server listening on {host}:{port} via {transport}",
                 file=sys.stderr,
             )
     except ValueError as exc:
@@ -864,6 +876,9 @@ if __name__ == "__main__":
     if transport == "stdio":
         install_stdio_parent_watchdog("WHATSAPP_PARENT_WATCHDOG_S", parent_pid=parent_pid)
     if transport == "streamable-http":
-        anyio.run(_serve_http)
+        anyio.run(_serve_http, host, port)
+    elif transport == "sse":
+        # Not mcp.run: it would pick the Host check from the listening address.
+        uvicorn.run(mcp.sse_app(), host=host, port=port, log_level=mcp.settings.log_level.lower())
     else:
-        mcp.run(transport=transport)
+        mcp.run()

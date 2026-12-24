@@ -270,7 +270,7 @@ async def test_a_late_file_is_not_called_expired(monkeypatch, tool, bridge, late
 
     result = await main.mcp.call_tool(tool, {"message_id": "m1", "chat_jid": "15550000001@s.whatsapp.net"})
 
-    text = (result[0] if isinstance(result, tuple) else result)[0].text
+    text = result.content[0].text
     assert json.loads(text)["success"] is False
     assert (LATE in text) is late
     if tool == "transcribe_audio":

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 import main
 
@@ -110,6 +110,33 @@ async def test_a_call_is_answered_with_a_session_from_before_a_restart(server):
     assert "list_chats" in {tool["name"] for tool in tools}
 
 
+async def test_a_client_on_an_older_protocol_lists_the_tools_and_reads_why_one_failed(server):
+    hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+    async with httpx.AsyncClient() as client:
+        assert (await _call(client, server, 0, "initialize", **hello))["protocolVersion"] == "2025-06-18"
+        tools = (await _call(client, server, 1, "tools/list"))["tools"]
+        answer = await _call(client, server, 2, "tools/call", name="list_chats", arguments={})
+    assert "list_chats" in {tool["name"] for tool in tools}
+    assert answer["isError"] is True
+    assert "database not found" in answer["content"][0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        # What the proxy in front sends, though the server may listen on another address.
+        ({"Host": "localhost:8000"}, 200),
+        ({"Host": "example.com"}, 421),
+        ({"Origin": "https://example.com"}, 403),
+    ],
+)
+async def test_only_localhost_host_and_origin_are_admitted(server, headers, status):
+    async with httpx.AsyncClient() as client:
+        body = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        response = await client.post(server, json=body, headers={**HEADERS, **headers})
+    assert response.status_code == status
+
+
 async def test_two_calls_at_once_with_one_id_each_get_their_own_answer(server):
     async with httpx.AsyncClient() as client:
         await _connect(client, server)
@@ -178,7 +205,7 @@ async def test_media_is_fetched_one_at_a_time(server, stalled_download):
 def test_no_tool_runs_on_the_event_loop(tmp_path, monkeypatch):
     monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    uploads = FastMCP("test")
+    uploads = MCPServer("test")
     main.register_upload_tool(uploads)
     tools = [*main.mcp._tool_manager.list_tools(), *uploads._tool_manager.list_tools()]
     assert [tool.name for tool in tools if not tool.is_async] == []
