@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
-# Accepted WHATSAPP_MCP_TRANSPORT values mapped to FastMCP transport names.
+# Accepted WHATSAPP_MCP_TRANSPORT values mapped to the MCP library's transport names.
 # "http" is a friendly alias for the spec's current "streamable-http" transport.
 TRANSPORT_ALIASES = {
     "stdio": "stdio",
@@ -19,7 +19,7 @@ _INSIDE_ADDRESS = re.compile(r"http://[A-Za-z0-9.-]+(:[0-9]{1,5})?/drop")
 
 
 def resolve_transport(value: str | None) -> str:
-    """Map a WHATSAPP_MCP_TRANSPORT value to a FastMCP transport name.
+    """Map a WHATSAPP_MCP_TRANSPORT value to the MCP library's transport name.
 
     Unset or whitespace-only values default to "stdio".
     Raises ValueError for unrecognized values.
