@@ -222,14 +222,11 @@ func TestRecipientDescribesGroupsAndPeople(t *testing.T) {
 	isOnWhatsApp = func(_ context.Context, _ *whatsmeow.Client, phones []string) ([]types.IsOnWhatsAppResponse, error) {
 		return []types.IsOnWhatsAppResponse{{IsIn: phones[0] == "+15550100"}}, nil
 	}
-	client := newTestClient(&mockLIDStore{pnByLID: map[types.JID]types.JID{
-		types.NewJID("900", types.HiddenUserServer): types.NewJID("15550100", types.DefaultUserServer),
-	}})
+	client := newTestClient(&mockLIDStore{})
 	for jid, want := range map[string]string{
 		"15550100@s.whatsapp.net": `{"success":true,"kind":"person","phone_jid":"15550100@s.whatsapp.net","on_whatsapp":true}`,
 		"15550199@s.whatsapp.net": `{"success":true,"kind":"person","phone_jid":"15550199@s.whatsapp.net","on_whatsapp":false}`,
-		"900@lid":                 `{"success":true,"kind":"person","phone_jid":"15550100@s.whatsapp.net"}`,
-		"901@lid":                 `{"success":true,"kind":"person"}`,
+		"900@lid":                 `{"success":false,"message":"the recipient must be the full JID of a person or a group"}`,
 	} {
 		var resp RecipientResponse
 		postJSON(t, client, "/api/recipient", sendToken, RecipientRequest{JID: jid}, &resp)

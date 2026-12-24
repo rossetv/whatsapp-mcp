@@ -255,7 +255,8 @@ func sendHandedFile(client *whatsmeow.Client, messageStore *MessageStore, req Se
 
 func describeRecipient(ctx context.Context, client *whatsmeow.Client, asked string) (int, RecipientResponse) {
 	jid, ok := exactJID(asked)
-	if !ok {
+	// The server translates a LID to its phone number before it asks.
+	if !ok || jid.Server == types.HiddenUserServer {
 		return http.StatusBadRequest, RecipientResponse{Message: notARecipient}
 	}
 	ctx, cancel := context.WithTimeout(ctx, recipientTimeout)
@@ -271,22 +272,12 @@ func describeRecipient(ctx context.Context, client *whatsmeow.Client, asked stri
 		return http.StatusOK, answer
 	}
 
-	answer := RecipientResponse{Success: true, Kind: "person"}
-	phone := resolveUserJID(client, jid, types.EmptyJID)
-	if phone.Server != types.DefaultUserServer {
-		return http.StatusOK, answer // a LID whose number is not known
+	found, err := isOnWhatsApp(ctx, client, []string{"+" + jid.User})
+	if err != nil {
+		return http.StatusBadGateway, RecipientResponse{Message: fmt.Sprintf("Could not ask WhatsApp about the number: %v", err)}
 	}
-	answer.PhoneJID = phone.String()
-	// A LID came from WhatsApp itself, so only a number needs asking about.
-	if jid.Server == types.DefaultUserServer {
-		found, err := isOnWhatsApp(ctx, client, []string{"+" + phone.User})
-		if err != nil {
-			return http.StatusBadGateway, RecipientResponse{Message: fmt.Sprintf("Could not ask WhatsApp about the number: %v", err)}
-		}
-		on := len(found) > 0 && found[0].IsIn
-		answer.OnWhatsApp = &on
-	}
-	return http.StatusOK, answer
+	on := len(found) > 0 && found[0].IsIn
+	return http.StatusOK, RecipientResponse{Success: true, Kind: "person", PhoneJID: jid.String(), OnWhatsApp: &on}
 }
 
 // describePeople counts a group's people, the user among them, and those of the others the user has not saved.
