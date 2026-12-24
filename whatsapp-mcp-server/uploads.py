@@ -82,7 +82,9 @@ def without_unseen(text: str) -> str:
     for c in text:
         if c in _JOINERS:
             # One is part of what it follows; more of them, or one after nothing, only hides something.
-            if not kept or kept[-1] in _JOINERS or kept[-1].isspace():
+            # An emoji such as the rainbow flag has the joiner after its emoji selector.
+            last = kept[-1] if kept else " "
+            if (last in _JOINERS or last.isspace()) and not (c == "\u200d" and last == "\ufe0f"):
                 continue
         elif c == "\n":
             pass
@@ -91,7 +93,8 @@ def without_unseen(text: str) -> str:
         elif unicodedata.category(c)[0] == "C" or _IGNORABLE.match(c):
             continue
         kept.append(c)
-    return "".join(kept)
+    # A joiner with nothing after it joins nothing.
+    return re.sub(r"\u200d(?=\s|\Z)", "", "".join(kept))
 
 
 class UploadError(ValueError):

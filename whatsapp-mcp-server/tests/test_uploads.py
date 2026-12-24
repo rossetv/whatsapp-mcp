@@ -551,9 +551,34 @@ def test_what_cannot_be_seen_is_taken_out_and_a_blank_is_a_plain_space():
 @pytest.mark.parametrize("joiner", ["\u200d", "\ufe0e", "\ufe0f"])
 def test_a_joiner_stays_only_once_and_after_what_is_seen(joiner):
     assert uploads.without_unseen(f"a{joiner}b") == f"a{joiner}b"
-    assert uploads.without_unseen(f"{joiner}a {joiner}b{joiner}{joiner}\u200d\n{joiner}") == f"a b{joiner}\n"
+    assert uploads.without_unseen(f"{joiner}a {joiner}b{joiner}{joiner}c\n{joiner}d") == f"a b{joiner}c\nd"
 
 
 def test_a_handed_file_arrives_under_the_name_that_can_be_seen():
     details = uploads.drop_details("archive", "in%E3%85%A4voice%F3%A0%84%80%E2%80%8D%E2%80%8D.pdf", None, None)
     assert details["name"] == "in voice\u200d.pdf"
+
+
+@pytest.mark.parametrize(
+    "emoji",
+    ["\U0001f3f3\ufe0f\u200d\U0001f308", "\u2764\ufe0f\u200d\U0001f525", "\U0001f468\u200d\u2695\ufe0f"],
+    ids=["rainbow flag", "heart on fire", "health worker"],
+)
+def test_an_emoji_made_of_several_stays_whole(emoji):
+    assert uploads.without_unseen(f"a {emoji} b{emoji}") == f"a {emoji} b{emoji}"
+
+
+@pytest.mark.parametrize(
+    ("given", "seen"),
+    [
+        ("a\u200d", "a"),
+        ("a\u200d b", "a b"),
+        ("a\u200d\nb", "a\nb"),
+        ("a\ufe0f\u200d", "a\ufe0f"),
+        ("a\ufe0f\u200d\u200d\ufe0fb", "a\ufe0f\u200db"),
+        ("a\ufe0e\u200db", "a\ufe0eb"),
+        ("\ufe0f\u200db", "b"),
+    ],
+)
+def test_a_joiner_never_stays_at_an_end_or_twice(given, seen):
+    assert uploads.without_unseen(given) == seen
