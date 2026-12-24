@@ -1,3 +1,5 @@
+import contextlib
+import functools
 import os
 import re
 import signal
@@ -9,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import anyio
+import uvicorn
 from mcp.server.fastmcp import FastMCP, Image
 from pydantic import Field
 
@@ -77,7 +80,34 @@ from whatsapp import (
 
 # Initialize FastMCP server. Env-var handling is deferred to the __main__ block
 # so importing this module never parses env vars or exits the process.
-mcp = FastMCP("whatsapp")
+# No sessions: a client may keep an id that this server no longer has. Not json_response either: the pings of an
+# event stream are what keeps a proxy from giving up on a slow tool.
+mcp = FastMCP("whatsapp", stateless_http=True)
+
+# One picture, video or document at a time: each can take much memory, and a stalled one a thread.
+_media_turn = anyio.Lock()
+
+
+def _tool(turn: anyio.Lock | None = None, server: FastMCP = mcp) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Offer a plain function as a tool that runs in a worker thread, one at a time with those that share its turn.
+
+    FastMCP itself would run it on the event loop, and answer no other call until it ended.
+    """
+
+    def register(function: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(function)
+        async def run(**arguments: Any) -> Any:
+            async with turn or contextlib.nullcontext():
+                try:
+                    return await _off_loop(functools.partial(function, **arguments))
+                except TimeoutError as exc:
+                    return {"success": False, "message": str(exc)}
+
+        server.add_tool(run)
+        return function
+
+    return register
+
 
 PreviewDimension = Annotated[
     int,
@@ -90,7 +120,7 @@ PreviewDimension = Annotated[
 ]
 
 
-@mcp.tool()
+@_tool()
 def search_contacts(query: str) -> list[dict[str, Any]]:
     """Search WhatsApp contacts by name or phone number.
 
@@ -101,7 +131,7 @@ def search_contacts(query: str) -> list[dict[str, Any]]:
     return contacts
 
 
-@mcp.tool()
+@_tool()
 def get_contact(
     identifier: str | None = None,
     phone_number: str | None = None,
@@ -192,7 +222,7 @@ def get_contact(
     }
 
 
-@mcp.tool()
+@_tool()
 def list_messages(
     after: str | None = None,
     before: str | None = None,
@@ -242,7 +272,7 @@ def list_messages(
     return messages
 
 
-@mcp.tool()
+@_tool()
 def list_chats(
     query: str | None = None,
     limit: int = 50,
@@ -276,7 +306,7 @@ def list_chats(
     return chats
 
 
-@mcp.tool()
+@_tool()
 def get_chat(chat_jid: str, include_last_message: bool = True) -> dict[str, Any]:
     """Get WhatsApp chat metadata by JID.
 
@@ -291,7 +321,7 @@ def get_chat(chat_jid: str, include_last_message: bool = True) -> dict[str, Any]
     return chat
 
 
-@mcp.tool()
+@_tool()
 def get_direct_chat_by_contact(sender_phone_number: str) -> dict[str, Any]:
     """Get WhatsApp chat metadata by sender phone number.
 
@@ -302,7 +332,7 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> dict[str, Any]:
     return chat
 
 
-@mcp.tool()
+@_tool()
 def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> list[dict[str, Any]]:
     """Get all WhatsApp chats involving the contact.
 
@@ -317,7 +347,7 @@ def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> list[dict[str
     return chats
 
 
-@mcp.tool()
+@_tool()
 def get_last_interaction(jid: str) -> dict[str, Any]:
     """Get most recent WhatsApp message involving the contact.
 
@@ -331,7 +361,7 @@ def get_last_interaction(jid: str) -> dict[str, Any]:
     return message if message else {}
 
 
-@mcp.tool()
+@_tool()
 def get_message_context(message_id: str, before: int = 5, after: int = 5) -> dict[str, Any]:
     """Get context around a specific WhatsApp message.
 
@@ -348,7 +378,7 @@ def get_message_context(message_id: str, before: int = 5, after: int = 5) -> dic
     return {"message": message, "before": before_dicts, "after": after_dicts}
 
 
-@mcp.tool()
+@_tool()
 def get_message_status(message_id: str, chat_jid: str) -> dict[str, Any]:
     """Check whether a message we sent was delivered, read or played.
 
@@ -374,10 +404,12 @@ def get_message_status(message_id: str, chat_jid: str) -> dict[str, Any]:
 _TURN_SECONDS = 60
 # One file at a time: each is held in memory while it is sent.
 _send_turn = anyio.Lock()
+# One transcription at a time: whisper.cpp loads its whole model for each.
+_transcription_turn = anyio.Lock()
 
 
-async def _off_loop(send: Callable[..., tuple[bool, str, str | None]], *args: Any) -> tuple[bool, str, str | None]:
-    """Run a blocking send in a worker thread, so other calls are answered meanwhile."""
+async def _off_loop(send: Callable[..., Any], *args: Any) -> Any:
+    """Run a blocking send, or other slow work, in a worker thread, so other calls are answered meanwhile."""
     # A cancel before the thread starts sends nothing; one after waits for the send to end.
     result = await anyio.to_thread.run_sync(send, *args)
     # A cancelled request has had its answer already, and a second one would stop the server.
@@ -447,7 +479,7 @@ async def send_message(
     return {"success": success, "message": status_message, "message_id": message_id}
 
 
-@mcp.tool()
+@_tool()
 def send_reaction(
     recipient: str,
     message_id: str,
@@ -473,7 +505,7 @@ def send_reaction(
     return {"success": success, "message": status_message}
 
 
-@mcp.tool()
+@_tool()
 def mark_messages_read(
     message_ids: list[str],
     chat_jid: str,
@@ -595,7 +627,8 @@ def register_upload_tool(server: FastMCP) -> None:
         raise ValueError(f"Invalid WHATSAPP_UPLOAD_URL={url!r}; it must be https://<host>/upload")
     if not os.path.isdir(os.getenv("WHATSAPP_UPLOAD_TICKETS", "")):
         raise ValueError("WHATSAPP_UPLOAD_TICKETS must be a folder when WHATSAPP_UPLOAD_URL is set")
-    server.add_tool(create_upload_link)
+    # One at a time, since making a link counts and clears the others.
+    _tool(anyio.Lock(), server)(create_upload_link)
 
 
 @mcp.tool()
@@ -624,7 +657,7 @@ async def send_audio_message(recipient: str, media_path: str, sha256: str = "") 
     return {"success": success, "message": status_message, "message_id": message_id}
 
 
-@mcp.tool()
+@_tool(_media_turn)
 def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
     """Download media from a WhatsApp message and get the local file path.
 
@@ -643,7 +676,7 @@ def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
         return {"success": False, "message": "Failed to download media"}
 
 
-@mcp.tool()
+@_tool(_media_turn)
 def view_media(
     message_id: str,
     chat_jid: str,
@@ -691,7 +724,7 @@ def view_media(
 
 
 @mcp.tool()
-def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dict[str, Any]:
+async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dict[str, Any]:
     """Transcribe a WhatsApp voice note and return its text.
 
     Runs whisper.cpp locally by default, or sends audio to the operator's
@@ -712,10 +745,24 @@ def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dic
     Returns:
         A dictionary with success status and the transcript
     """
-    if not force:
-        existing = transcription.stored_transcript(MESSAGES_DB_PATH, message_id, chat_jid)
-        if existing:
-            return {"success": True, "message": "Transcript already stored", "transcript": existing}
+    # Looked for here too, so that it need not wait for another voice note.
+    if not force and (stored := await _off_loop(_stored_transcript, message_id, chat_jid)):
+        return stored
+    async with _transcription_turn:
+        try:
+            return await _off_loop(_transcribe_audio, message_id, chat_jid, force)
+        except TimeoutError as exc:
+            return {"success": False, "message": str(exc)}
+
+
+def _stored_transcript(message_id: str, chat_jid: str) -> dict[str, Any] | None:
+    existing = transcription.stored_transcript(MESSAGES_DB_PATH, message_id, chat_jid)
+    return {"success": True, "message": "Transcript already stored", "transcript": existing} if existing else None
+
+
+def _transcribe_audio(message_id: str, chat_jid: str, force: bool) -> dict[str, Any]:
+    if not force and (stored := _stored_transcript(message_id, chat_jid)):
+        return stored
 
     # WhatsApp expires media server-side after a few weeks, so the file has to
     # be on disk. This is a no-op when the bridge already downloaded it.
@@ -759,6 +806,22 @@ def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) -> dic
     }
 
 
+# Longer than proxies keep an idle connection. uvicorn's 5 seconds cut off a call that a proxy sent at that moment.
+_KEEP_ALIVE_SECONDS = 20 * 60
+
+
+async def _serve_http() -> None:
+    """Serve http as mcp.run does, which has no setting for how long an idle connection is kept."""
+    config = uvicorn.Config(
+        mcp.streamable_http_app(),
+        host=mcp.settings.host,
+        port=mcp.settings.port,
+        log_level=mcp.settings.log_level.lower(),
+        timeout_keep_alive=_KEEP_ALIVE_SECONDS,
+    )
+    await uvicorn.Server(config).serve()
+
+
 def shutdown_handler(signum, frame):
     """Handle shutdown signals gracefully to prevent zombie processes."""
     sys.exit(0)
@@ -790,4 +853,7 @@ if __name__ == "__main__":
 
     if transport == "stdio":
         install_stdio_parent_watchdog("WHATSAPP_PARENT_WATCHDOG_S", parent_pid=parent_pid)
-    mcp.run(transport=transport)
+    if transport == "streamable-http":
+        anyio.run(_serve_http)
+    else:
+        mcp.run(transport=transport)

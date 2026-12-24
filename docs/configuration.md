@@ -49,7 +49,7 @@ cd whatsapp-mcp-server
 WHATSAPP_MCP_TRANSPORT=http uv run main.py    # http://127.0.0.1:8000/mcp
 ```
 
-`sse` serves older clients, at `/sse`.
+You can restart it while clients are connected: over `http` it keeps no sessions. `sse` serves older clients, at `/sse`.
 
 > [!CAUTION]
 > The server has no login. Whoever reaches it can read and send your messages, so put a proxy that asks for a login in front of it before you change `WHATSAPP_MCP_HOST`.

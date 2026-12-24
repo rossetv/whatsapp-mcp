@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 from unittest.mock import Mock
 
+import anyio
 import pytest
 
 import transcription
@@ -278,7 +279,7 @@ def test_provider_defaults_and_rejects_typos(monkeypatch):
         transcription.provider_name()
 
 
-def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http_provider, monkeypatch):
+async def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http_provider, monkeypatch):
     import main
 
     audio, post, _response = http_provider
@@ -286,17 +287,36 @@ def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http_provi
     download = Mock(return_value=str(audio))
     monkeypatch.setattr(main, "whatsapp_download_media", download)
     transcription.store_transcript(db, "voice1", "other@g.us", "wrong chat", "m.bin")
-    result = main.transcribe_audio("voice1", "chat@g.us")
+    result = await main.transcribe_audio("voice1", "chat@g.us")
     assert result["success"] and result["transcript"] == "[transcript (openai_compatible parakeet)] recognised words"
     assert _content(db, "voice1") == result["transcript"]
     assert _content(db, "voice1", "other@g.us").endswith("wrong chat")
     assert post.call_args.kwargs["headers"] == {}
     monkeypatch.setenv("WHATSAPP_TRANSCRIPTION_PROVIDER", "unavailable")
-    assert main.transcribe_audio("voice1", "chat@g.us")["transcript"] == result["transcript"]
+    assert (await main.transcribe_audio("voice1", "chat@g.us"))["transcript"] == result["transcript"]
     download.assert_called_once_with("voice1", "chat@g.us")
     monkeypatch.setenv("WHATSAPP_TRANSCRIPTION_PROVIDER", "openai_compatible")
-    assert main.transcribe_audio("voice1", "chat@g.us", force=True)["success"]
+    assert (await main.transcribe_audio("voice1", "chat@g.us", force=True))["success"]
     assert post.call_count == 2
+
+
+async def test_a_stored_transcript_does_not_wait_for_another_voice_note(db, monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "MESSAGES_DB_PATH", db)
+    assert transcription.store_transcript(db, "voice1", "chat@g.us", "earlier words", "m.bin")
+
+    async def another_voice_note(task_status):
+        async with main._transcription_turn:
+            task_status.started()
+            await anyio.sleep_forever()
+
+    async with anyio.create_task_group() as others:
+        await others.start(another_voice_note)
+        with anyio.fail_after(5):
+            result = await main.transcribe_audio("voice1", "chat@g.us")
+        others.cancel_scope.cancel()
+    assert result["success"] and result["transcript"].endswith("earlier words")
 
 
 def test_subprocess_timeout_becomes_tool_error(monkeypatch):
