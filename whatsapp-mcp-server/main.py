@@ -605,8 +605,8 @@ def create_upload_link(filename: str) -> dict[str, Any]:
         link = {
             "url": f"{url}#{token}",
             "command": (
-                f"sha256sum FILE; curl -sS -w '\\n%{{http_code}}\\n' -X POST -H 'X-Upload-Token: {token}' "
-                f"--data-binary @FILE '{url}'"
+                "sha256sum FILE; curl -sS --fail-with-body -w '\\n%{http_code}\\n' -X POST "
+                f"-H 'X-Upload-Token: {token}' --data-binary @FILE '{url}'"
             ),
         }
         about_link = (

@@ -57,7 +57,7 @@ def test_the_address_that_is_set_decides_the_kind_of_link(tmp_path, monkeypatch)
     address, token = new["url"].split("#")
     assert address == "https://example.com/drop" and uploads.read_ticket(tmp_path, token) == "a.png"
     assert new["command"] == (
-        "sha256sum FILE; curl -sS -w '\\n%{http_code}\\n' -X POST "
+        "sha256sum FILE; curl -sS --fail-with-body -w '\\n%{http_code}\\n' -X POST "
         f"-H 'X-Upload-Token: {token}' --data-binary @FILE 'https://example.com/drop'"
     )
     assert "without the header" in new["message"]
@@ -158,7 +158,7 @@ def test_the_command_uploads_a_file_with_brackets_in_its_name_and_prints_its_dig
     class Receiver(BaseHTTPRequestHandler):
         def do_PUT(self):
             received.append((self.command, self.path, self.rfile.read(int(self.headers["Content-Length"]))))
-            self.send_response(201)
+            self.send_response(201 if len(received) == 1 else 404)
             self.end_headers()
 
         do_POST = do_PUT  # noqa: N815
@@ -176,13 +176,20 @@ def test_the_command_uploads_a_file_with_brackets_in_its_name_and_prints_its_dig
     command = main.create_upload_link("a.jpg")["command"]
     command = command.replace("https://example.com", f"http://127.0.0.1:{server.server_port}")
     try:
-        done = subprocess.run(
-            command.replace("FILE", shlex.quote(str(file))), shell=True, capture_output=True, text=True, timeout=20
+        done, refused = (
+            subprocess.run(
+                command.replace("FILE", shlex.quote(str(file))), shell=True, capture_output=True, text=True, timeout=20
+            )
+            for _ in range(2)
         )
     finally:
         server.shutdown()
         server.server_close()
-    assert received == [(method, path, b"picture")], done.stderr
+    assert received == [(method, path, b"picture")] * 2, done.stderr
+    # An unattended run goes by the exit code.
+    assert (done.returncode, refused.returncode) == (0, 22)
+    if path == "/drop":
+        assert (done.stdout.splitlines()[-1], refused.stdout.splitlines()[-1]) == ("201", "404")
     assert hashlib.sha256(b"picture").hexdigest() in done.stdout
 
 
