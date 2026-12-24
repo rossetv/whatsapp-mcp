@@ -702,3 +702,13 @@ def test_anything_but_a_small_regular_file_counts_as_no_file(dirs, clock, what, 
     thread.start()
     thread.join(2)
     assert read == [(uploads.SendState.UNKNOWN, None)]
+
+
+async def test_white_space_the_question_folds_is_not_sent(server, dirs, bridge):
+    file_id = arrive(dirs)
+    message = "  one \t\u3000 two" + "\n" * 60 + "\t" * 80 + "\r\nthree \n four  \n\n"
+    async with client(server) as session:
+        arguments, words, state = await ask(session, file_id, message=message)
+        assert words.endswith("Message: ‘one two three four’")
+        await answer(session, arguments, state)
+    assert bridge.sent[0]["caption"] == "one two\n\nthree\nfour"

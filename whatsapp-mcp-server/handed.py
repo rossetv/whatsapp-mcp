@@ -9,6 +9,7 @@ questions are open is recorded here.
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -103,7 +104,7 @@ def send(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
                 "Say so to the person; a handed-over file cannot be sent from here."
             )
         # What the person could not see, they could not agree to: it is neither shown nor sent.
-        message = uploads.without_unseen(message)
+        message = _plain(message)
         if ctx.request_state is None:
             if ctx.input_responses:
                 raise _RefusedError("An answer came without its question, so nothing was sent. Call this again to ask.")
@@ -119,6 +120,13 @@ def _can_ask(ctx: Context) -> bool:
     elicitation = ctx.client_capabilities.elicitation if ctx.client_capabilities else None
     # A capability that names no mode means a form.
     return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def _plain(message: str) -> str:
+    """The message as it is asked about and sent: the question folds white space, so no run of it goes along."""
+    message = uploads.without_unseen(message.replace("\r\n", "\n").replace("\r", "\n"))
+    message = re.sub(r" *\n *", "\n", re.sub(r" +", " ", message))
+    return re.sub(r"\n{3,}", "\n\n", message).strip()
 
 
 def _shown(text: str) -> str:
