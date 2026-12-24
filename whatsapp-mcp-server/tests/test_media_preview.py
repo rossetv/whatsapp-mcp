@@ -127,6 +127,8 @@ def make(path, *options):
         ("a.mp4", ["-c:v", "mpeg4"]),
         ("a.3gp", ["-c:v", "h263"]),
         ("a.mov", ["-c:v", "mpeg4"]),
+        ("a.wmv", ["-c:v", "wmv2"]),
+        ("a.ts", ["-c:v", "mpeg2video"]),
     ],
 )
 def test_what_whatsapp_sends_can_still_be_shown(tmp_path, name, options):

@@ -35,6 +35,7 @@ We trust the person at the computer, but not every program running on it. Anothe
 Known limits:
 
 - The server cannot tell a person from a client or script that answers the question for them.
+- `send_handed_file` may be always allowed: its question shows the file, recipient and message, and nothing goes without Submit, though the server has to trust your client to report that answer.
 - The question guards only files handed over this way. `send_message`, `send_file` and `send_audio_message` are guarded only by your client's approval, so never always allow them.
 - Keeping the second socket to your own apps is up to your proxy and file permissions.
 - `copy_media_to_app` asks nothing and checks how a link begins, not whose account made it. Where several people use an app, a message that steers the AI could make it copy your file into another person's account.

@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"math/rand"
 	"mime"
@@ -107,8 +108,26 @@ func ensureOwnerOnlyDirectory(path string) error {
 	return os.MkdirAll(path, 0o700)
 }
 
-func writeOwnerOnlyFile(path string, data []byte) error {
-	return os.WriteFile(path, data, 0o600)
+// saveNewMediaFile writes an owner-only file where there is none yet, whole or not at all, and says whether it
+// did: one that another download saved meanwhile stays, and is not the caller's to delete.
+func saveNewMediaFile(path string, data []byte) (bool, error) {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".download-*") // made 0600
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = os.Remove(temp.Name()) }()
+	_, err = temp.Write(data)
+	if err := errors.Join(err, temp.Close()); err != nil {
+		return false, err
+	}
+	switch err := os.Link(temp.Name(), path); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrExist):
+		return false, nil
+	default: // a filesystem without hard links: saved, but never claimed as the caller's own
+		return false, os.Rename(temp.Name(), path)
+	}
 }
 
 func validateStorePathComponent(name, value string) error {
@@ -1505,18 +1524,18 @@ func resolveRecipientJID(ctx context.Context, client *whatsmeow.Client, recipien
 	if recipientJID.Server == types.DefaultUserServer {
 		lid, lidErr := client.Store.LIDs.GetLIDForPN(ctx, recipientJID)
 		if lidErr == nil && !lid.IsEmpty() {
-			fmt.Printf("Resolved %s -> %s (LID)\n", recipientJID, lid)
+			fmt.Println("Resolved the recipient to a LID")
 			recipientJID = lid
 		} else {
 			// Cache miss or cache error — ask the WhatsApp server.
 			if lidErr != nil {
-				fmt.Printf("Warning: LID cache lookup failed for %s: %v, falling back to server\n", recipientJID, lidErr)
+				fmt.Printf("Warning: LID cache lookup failed: %v, falling back to server\n", lidErr)
 			}
 			info, infoErr := client.GetUserInfo(ctx, []types.JID{recipientJID})
 			if infoErr != nil {
-				fmt.Printf("Warning: server LID lookup failed for %s: %v\n", recipientJID, infoErr)
+				fmt.Printf("Warning: server LID lookup failed: %v\n", infoErr)
 			} else if userInfo, ok := info[recipientJID]; ok && !userInfo.LID.IsEmpty() {
-				fmt.Printf("Resolved %s -> %s (LID via server)\n", recipientJID, userInfo.LID)
+				fmt.Println("Resolved the recipient to a LID via the server")
 				recipientJID = userInfo.LID
 			}
 		}
@@ -2394,6 +2413,8 @@ type DownloadMediaResponse struct {
 	Message  string `json:"message"`
 	Filename string `json:"filename,omitempty"`
 	Path     string `json:"path,omitempty"`
+	// Whether this request saved the file, so that the caller may delete it again.
+	Written bool `json:"written,omitempty"`
 }
 
 // Store additional media info in the database
@@ -2481,11 +2502,11 @@ const downloadAnswerTimeout = 2 * time.Minute
 
 // downloadMedia downloads media that a caller is waiting for.
 func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
-	return downloadMediaWithin(requestedDownloadTimeout, client, messageStore, messageID, chatJID)
+	return downloadMediaWithin(requestedDownloadTimeout, nil, client, messageStore, messageID, chatJID)
 }
 
 // Function to download media from a message
-func downloadMediaWithin(timeout time.Duration, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	// Query the database for the message including timestamp
 	var mediaType, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
@@ -2579,8 +2600,12 @@ func downloadMediaWithin(timeout time.Duration, client *whatsmeow.Client, messag
 
 	// Save the downloaded media to file. Owner-only (0600), same reasoning
 	// as the chat directory above.
-	if err := writeOwnerOnlyFile(localPath, mediaData); err != nil {
+	created, err := saveNewMediaFile(localPath, mediaData)
+	if err != nil {
 		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
+	}
+	if written != nil {
+		*written = created
 	}
 
 	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
@@ -2607,7 +2632,7 @@ var fetchMedia = func(ctx context.Context, client *whatsmeow.Client, downloader 
 // large file on a slow connection may take its time. It is a variable to let
 // message-handling tests verify whether a download blocks event processing.
 var downloadMediaForMessage = func(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
-	return downloadMediaWithin(0, client, messageStore, messageID, chatJID)
+	return downloadMediaWithin(0, nil, client, messageStore, messageID, chatJID)
 }
 
 // scheduleMediaDownload launches background caching work. Keeping the launch
@@ -2749,12 +2774,12 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 
 		// Avoid logging req.Message verbatim — it's user content and may
 		// contain secrets the user pasted into a chat.
-		fmt.Printf("→ /api/send recipient=%q message_len=%d has_media=%v\n",
-			req.Recipient, len(req.Message), req.MediaPath != "")
+		fmt.Printf("→ /api/send message_len=%d has_media=%v\n", len(req.Message), req.MediaPath != "")
 
 		// Send the message
 		success, message, messageID := sendOutbound(client, messageStore, req.Recipient, req.Message, req.MediaPath, req.SHA256, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions, allowedMediaRoots)
-		fmt.Printf("← /api/send success=%v status=%q\n", success, message)
+		// Not the message: it names the recipient.
+		fmt.Printf("← /api/send success=%v\n", success)
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
 
@@ -2972,7 +2997,8 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 		fmt.Printf("📥 Download request: message_id=%s chat_jid=%s\n", req.MessageID, req.ChatJID)
 
 		// Download the media
-		success, mediaType, filename, path, err := downloadMedia(client, messageStore, req.MessageID, req.ChatJID)
+		written := false
+		success, mediaType, filename, path, err := downloadMediaWithin(requestedDownloadTimeout, &written, client, messageStore, req.MessageID, req.ChatJID)
 
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
@@ -3002,6 +3028,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			Message:  fmt.Sprintf("Successfully downloaded %s media", mediaType),
 			Filename: filename,
 			Path:     path,
+			Written:  written,
 		})
 	}))
 

@@ -125,9 +125,13 @@ async def upload(request: Request) -> JSONResponse:
         name = details["name"]
         # Nothing is awaited from here until the file is open, so two cannot take the last place.
         if _waiting(files) >= MAX_WAITING:
-            reason = f"{MAX_WAITING} files are already waiting. Try again in a minute; the link still works."
-            log("full")
-            return _refuse(503, reason, **{"Retry-After": "60"})
+            # No Retry-After: a place is free when a question is answered, which nobody can time.
+            return refuse(
+                503,
+                "full",
+                f"{MAX_WAITING} files are already waiting. Answer the open questions or wait up to "
+                f"{uploads.TICKET_SECONDS // 60} minutes, then use this link again, or a new one if it has expired.",
+            )
     else:
         name = uploads.read_ticket(tickets, token)
         if name is None:

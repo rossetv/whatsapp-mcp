@@ -301,6 +301,21 @@ async def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http
     assert post.call_count == 2
 
 
+async def test_a_voice_note_is_not_fetched_while_a_copy_holds_the_media_turn(db, monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "MESSAGES_DB_PATH", db)
+    download = Mock(return_value=None)
+    monkeypatch.setattr(main, "whatsapp_download_media", download)
+
+    async with anyio.create_task_group() as calls:
+        async with main._media_turn:
+            calls.start_soon(main.transcribe_audio, "voice1", "chat@g.us")
+            await anyio.wait_all_tasks_blocked()
+            assert not download.called
+    assert download.called
+
+
 async def test_a_stored_transcript_does_not_wait_for_another_voice_note(db, monkeypatch):
     import main
 
@@ -362,7 +377,7 @@ def test_ffmpeg_decodes_plain_formats_from_local_files_only(tmp_path):
     before_input = command[: command.index("-i")]
     assert before_input[before_input.index("-protocol_whitelist") + 1] == "file"
     formats = before_input[before_input.index("-format_whitelist") + 1].split(",")
-    assert set(formats) == {"aac", "amr", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
+    assert set(formats) == {"aac", "aiff", "amr", "asf", "caf", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
 
 
 def make_sound(path, *options):

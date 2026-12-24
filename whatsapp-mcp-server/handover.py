@@ -174,8 +174,9 @@ def _judge(response: HTTPResponse, code: str, sent: bool) -> Outcome:
 def _unclear(wait: int, status: int | None = None, reason: str = "") -> Outcome:
     then = (
         f"Wait {f'{wait} seconds' if wait > 0 else 'a minute'}, then look in that app. If the file is there, stop. "
-        "If it is not, try the same link once more; if that link is refused as used, the file probably arrived: get "
-        "no new link. If that is unclear too, or you cannot look, skip this file and report it"
+        "If it is not, try the same link once more. If that link is then refused as unknown, used or expired, get no "
+        "new link: look once more, and report it if the file is not there. If that try is unclear too, or you cannot "
+        "look, skip this file and report it"
     )
     if wait > _MAX_WAIT:
         then = (

@@ -80,10 +80,34 @@ _SELECTORS = "\ufe0e\ufe0f"
 # Symbols with an emoji form that Unicode files as punctuation or a letter.
 _ODD_SYMBOLS = "\u203c\u2049\u2139\u3030\u303d"
 _VIRAMA = 9  # the combining class
+_ZWNJ = "\u200c"  # Persian needs it between letters
+# The flags of England, Scotland and Wales are a black flag and tag letters. Any other tags could hide words.
+_HOME_NATIONS = "|".join("".join(chr(0xE0000 + ord(c)) for c in region) for region in ("gbeng", "gbsct", "gbwls"))
+_FLAGS = re.compile(f"\U0001f3f4(?:{_HOME_NATIONS})\U000e007f")
+
+
+def _new_emoji(c: str) -> bool:
+    """A code point in the emoji blocks that this Python's Unicode does not know yet."""
+    return "\U0001f300" <= c <= "\U0001faff" and unicodedata.category(c) == "Cn"
+
+
+def _arabic_letter(c: str) -> bool:
+    return unicodedata.category(c) == "Lo" and unicodedata.name(c, "").startswith("ARABIC")
+
+
+def _parts_letters(text: str, i: int) -> bool:
+    """Whether the character at i stands between two Arabic-script letters, marks on the first one aside."""
+    before = i - 1
+    while before >= 0 and unicodedata.category(text[before]) == "Mn":
+        before -= 1
+    return before >= 0 and i + 1 < len(text) and _arabic_letter(text[before]) and _arabic_letter(text[i + 1])
 
 
 def _emoji(c: str) -> bool:
-    return unicodedata.category(c) == "So" or "\U0001f3fb" <= c <= "\U0001f3ff"  # or a skin tone
+    if "\U0001f3fb" <= c <= "\U0001f3ff":  # a skin tone
+        return True
+    # The two arrows are emoji too, as in a shaking head.
+    return unicodedata.category(c) == "So" or c in "\u2194\u2195" or _new_emoji(c)
 
 
 def _changes_the_look(c: str, before: list[str], after: str) -> bool:
@@ -92,7 +116,7 @@ def _changes_the_look(c: str, before: list[str], after: str) -> bool:
     if c in _SELECTORS:
         if last in "0123456789#*":
             return after == "\u20e3"  # a keycap
-        return last in _ODD_SYMBOLS or unicodedata.category(last)[0] == "S"
+        return last in _ODD_SYMBOLS or unicodedata.category(last)[0] == "S" or _new_emoji(last)
     if unicodedata.combining(last) == _VIRAMA:
         return unicodedata.category(after)[0] == "L"
     if last in _SELECTORS:
@@ -103,12 +127,13 @@ def _changes_the_look(c: str, before: list[str], after: str) -> bool:
 def without_unseen(text: str) -> str:
     """Text without what a person cannot see. Every space but the line break becomes a plain one."""
     seen: list[str] = []
-    for c in text:
-        if c == "\n" or c == _ZWJ or c in _SELECTORS:
+    flags = {i for flag in _FLAGS.finditer(text) for i in range(*flag.span())}
+    for i, c in enumerate(text):
+        if i in flags or c == "\n" or c == _ZWJ or c in _SELECTORS or (c == _ZWNJ and _parts_letters(text, i)):
             pass
         elif c == "\t" or c in _BLANKS or (c.isspace() and unicodedata.category(c) != "Cc"):
             c = " "
-        elif unicodedata.category(c)[0] == "C" or _IGNORABLE.match(c):
+        elif (unicodedata.category(c)[0] == "C" and not _new_emoji(c)) or _IGNORABLE.match(c):
             continue
         seen.append(c)
     # A second pass, so that a joiner is judged by what stays around it.

@@ -19,7 +19,6 @@ import pytest
 import requests
 from mcp import StdioServerParameters
 from mcp.client.client import Client
-from mcp.shared.exceptions import MCPError
 
 import handed
 import handover
@@ -372,9 +371,8 @@ async def test_other_arguments_than_were_asked_about_send_nothing(server, dirs, 
     async with client(server) as session:
         arguments, _, state = await ask(session, file_id)
         # The library turns this away before the tool runs.
-        with pytest.raises(MCPError):
-            await answer(session, {**arguments, **changed}, state)
-    assert bridge.sent == []
+        done = await answer(session, {**arguments, **changed}, state)
+    assert done["success"] is False and bridge.sent == []
 
 
 def context(state=None, reply=YES):
@@ -449,6 +447,25 @@ async def test_time_passing_alone_does_not_refuse_a_yes_but_the_end_does(server,
         assert (await answer(session, arguments, state))["status"] == "sent"
         clock[0] += 61
         assert "too late" in (await answer(session, late, late_state))["message"]
+    assert len(bridge.sent) == 1
+
+
+@pytest.mark.parametrize("lost_by", ["ten minutes passing", "a restart"])
+async def test_a_yes_repeated_after_the_question_is_lost_does_not_say_that_nothing_was_ever_sent(
+    server, dirs, bridge, clock, lost_by
+):
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        assert (await answer(session, arguments, state))["status"] == "sent"
+        if lost_by == "a restart":
+            server = main._Server("t")
+            main.register_handover_tools(server)
+        else:
+            clock[0] += 11 * 60
+    async with client(server) as session:
+        done = await answer(session, arguments, state)
+    assert done["status"] == "unclear" and "may have gone" in done["message"]
     assert len(bridge.sent) == 1
 
 
@@ -532,7 +549,7 @@ async def test_the_tools_say_what_they_do(server):
     async with client(server) as session:
         tools = {t.name: t for t in (await session.list_tools()).tools}
     asking = tools["send_handed_file"]
-    assert asking.meta == {"anthropic/requiresUserInteraction": True}
+    assert not asking.meta  # so it can be always allowed: its own question is the one to answer
     assert asking.annotations.destructive_hint is True
 
 
@@ -563,7 +580,7 @@ def test_a_copied_file_is_deleted_again_whatever_the_other_app_said(store, monke
     def download(*_):
         fetched.parent.mkdir()
         fetched.write_bytes(b"%PDF-")
-        return str(fetched)
+        return str(fetched), True
 
     copied = []
 
@@ -571,7 +588,7 @@ def test_a_copied_file_is_deleted_again_whatever_the_other_app_said(store, monke
         copied.append((name, Path(path).read_bytes()))
         return handover.Outcome(result, f"it was {result}")
 
-    monkeypatch.setattr(whatsapp, "download_media", download)
+    monkeypatch.setattr(whatsapp, "fetch_media", download)
     monkeypatch.setattr(handover, "copy_file", copy)
 
     done = main.copy_media_to_app("M1", PERSON, link)

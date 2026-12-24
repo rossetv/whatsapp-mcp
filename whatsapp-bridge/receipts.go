@@ -283,7 +283,7 @@ func recordGroupSnapshot(client *whatsmeow.Client, store *MessageStore, cache *g
 	}
 	members, err := cache.Members(client, group)
 	if err != nil {
-		logger.Warnf("Could not list members of %s for message %s: %v", group, messageID, err)
+		logger.Warnf("Could not list the group's members for message %s: %v", messageID, err)
 		return
 	}
 	seen := map[string]bool{}

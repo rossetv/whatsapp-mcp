@@ -165,8 +165,9 @@ def test_no_clear_answer_after_the_file_went_out_is_unclear(app, file, reply):
     assert server.connections == 1
     assert (
         "Do not copy it again now. Wait a minute, then look in that app. If the file is there, stop. If it is not, "
-        "try the same link once more; if that link is refused as used, the file probably arrived: get no new link. "
-        "If that is unclear too, or you cannot look, skip this file and report it."
+        "try the same link once more. If that link is then refused as unknown, used or expired, get no new link: "
+        "look once more, and report it if the file is not there. If that try is unclear too, or you cannot look, "
+        "skip this file and report it."
     ) in outcome.message
     assert CODE not in outcome.message
 

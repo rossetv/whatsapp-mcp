@@ -5,7 +5,7 @@ import tempfile
 # A file send holds the only turn there is, so ffmpeg may not run for ever.
 CONVERT_SECONDS = 120
 # Formats that hold their own sound.
-AUDIO_FORMATS = "aac,amr,flac,matroska,mov,mp3,ogg,wav"
+AUDIO_FORMATS = "aac,aiff,amr,asf,caf,flac,matroska,mov,mp3,ogg,wav"
 
 
 def input_limits(formats: str) -> list[str]:

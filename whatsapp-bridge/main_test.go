@@ -3194,6 +3194,45 @@ func TestDownloadMediaErrorKeepsTheAddressToItself(t *testing.T) {
 	}
 }
 
+func TestDownloadKeepsAndDoesNotClaimAFileSavedMeanwhile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	messageStore := newTestMessageStore(t)
+	chatJID := "15551234567@s.whatsapp.net"
+	timestamp := time.Date(2026, time.September, 23, 12, 0, 0, 0, time.UTC)
+	if err := messageStore.StoreChat(chatJID, "", timestamp); err != nil {
+		t.Fatalf("store chat: %v", err)
+	}
+	if err := messageStore.StoreMessage(
+		"media-message", chatJID, "15557654321@s.whatsapp.net", "", timestamp, false,
+		"image", "", "https://example.invalid/media", []byte("media-key"),
+		make([]byte, 32), make([]byte, 32), 1, "",
+	); err != nil {
+		t.Fatalf("store media message: %v", err)
+	}
+	chatDir, localPath, _, err := mediaDownloadStorePaths(chatJID, "image", "media-message", timestamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalDownload := downloadMediaData
+	downloadMediaData = func(_ *whatsmeow.Client, _ *MediaDownloader) ([]byte, error) {
+		// Another download finishes while this one is still fetching.
+		return []byte("mine"), os.WriteFile(localPath, []byte("theirs"), 0o600)
+	}
+	t.Cleanup(func() { downloadMediaData = originalDownload })
+
+	written := false
+	success, _, _, _, err := downloadMediaWithin(0, &written, nil, messageStore, "media-message", chatJID)
+
+	data, readErr := os.ReadFile(localPath)
+	left, listErr := os.ReadDir(chatDir)
+	if err != nil || readErr != nil || listErr != nil || !success {
+		t.Fatalf("download: %v, %v, %v", err, readErr, listErr)
+	}
+	if written || string(data) != "theirs" || len(left) != 1 {
+		t.Fatalf("written = %v, file = %q, files = %d", written, data, len(left))
+	}
+}
+
 func TestDownloadMediaCreatesOwnerOnlyMediaPath(t *testing.T) {
 	t.Chdir(t.TempDir())
 	messageStore := newTestMessageStore(t)
@@ -3217,12 +3256,18 @@ func TestDownloadMediaCreatesOwnerOnlyMediaPath(t *testing.T) {
 	}
 	t.Cleanup(func() { downloadMediaData = originalDownload })
 
-	success, _, _, mediaPath, err := downloadMedia(nil, messageStore, messageID, chatJID)
+	written := false
+	success, _, _, mediaPath, err := downloadMediaWithin(0, &written, nil, messageStore, messageID, chatJID)
 	if err != nil {
 		t.Fatalf("downloadMedia() failed: %v", err)
 	}
 	if !success {
 		t.Fatal("downloadMedia() returned success=false")
+	}
+	// Only the request that saved the file may have it deleted again.
+	again := false
+	if _, _, _, _, err := downloadMediaWithin(0, &again, nil, messageStore, messageID, chatJID); err != nil || !written || again {
+		t.Fatalf("written = %v, then %v (%v)", written, again, err)
 	}
 
 	assertPermissionBits(t, filepath.Join("store", chatJID), 0o700)

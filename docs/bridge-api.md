@@ -26,9 +26,9 @@ curl http://127.0.0.1:8080/api/health \
 
 `/send-handed` takes a full JID, a path inside `WHATSAPP_SEND_FILES`, a plain file name and the file's SHA-256, and is the only way to send from that folder: `/send` refuses it. Read `status` in the answer, not the HTTP code: `sent` (with `message_id`), `not_sent` or `unclear`, which means it may have gone. A send can take 75 seconds. The bridge asks nobody and does not count sends: whoever holds the token is trusted to have asked. An Ogg file with a caption goes as a document.
 
-`/recipient` takes the full JID of a person or a group and answers `success` and `kind` (`person` or `group`), and:
+`/recipient` takes the full JID of a person, by phone number and not `@lid`, or of a group, and answers `success` and `kind` (`person` or `group`), and:
 
-- for a person, `phone_jid` (missing for a `@lid` whose number is unknown) and, when asked about a number, `on_whatsapp`;
+- for a person, `phone_jid` and `on_whatsapp`;
 - for a group, `name`, `participants` (you among them), `not_in_contacts`, how many of the others have no full name in your address book (missing when it could not be read), and `people_digest`, a SHA-256 that changes when who is in the group does.
 
 `/preview` reads files of up to 32 MB, and shows the first frame of a moving one. The most megapixels it takes:
