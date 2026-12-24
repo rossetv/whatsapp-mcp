@@ -1683,6 +1683,9 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
 
     Returns:
         The local file path if download was successful, None otherwise
+
+    Raises:
+        TimeoutError: when WhatsApp was too slow with a file that may still be there
     """
     try:
         url = f"{WHATSAPP_API_BASE_URL}/download"
@@ -1690,6 +1693,8 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
 
         response = requests.post(url, json=payload, headers=_bridge_headers(), timeout=(5, 120))
 
+        if response.status_code == 504:
+            raise requests.ReadTimeout(response.text)
         if response.status_code == 200:
             result = response.json()
             if result.get("success", False):
@@ -1703,6 +1708,8 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
             print(f"Error: HTTP {response.status_code} - {response.text}")
             return None
 
+    except requests.ReadTimeout as e:
+        raise TimeoutError("WhatsApp did not deliver the file in time; try again later") from e
     except requests.RequestException as e:
         print(f"Request error: {str(e)}")
         return None

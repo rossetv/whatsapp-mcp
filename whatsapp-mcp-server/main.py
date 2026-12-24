@@ -95,7 +95,10 @@ def _tool(turn: anyio.Lock | None = None, server: FastMCP = mcp) -> Callable[[Ca
         @functools.wraps(function)
         async def run(**arguments: Any) -> Any:
             async with turn or contextlib.nullcontext():
-                return await _off_loop(functools.partial(function, **arguments))
+                try:
+                    return await _off_loop(functools.partial(function, **arguments))
+                except TimeoutError as exc:
+                    return {"success": False, "message": str(exc)}
 
         server.add_tool(run)
         return function
@@ -737,7 +740,10 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
     if not force and (stored := await _off_loop(_stored_transcript, message_id, chat_jid)):
         return stored
     async with _transcription_turn:
-        return await _off_loop(_transcribe_audio, message_id, chat_jid, force)
+        try:
+            return await _off_loop(_transcribe_audio, message_id, chat_jid, force)
+        except TimeoutError as exc:
+            return {"success": False, "message": str(exc)}
 
 
 def _stored_transcript(message_id: str, chat_jid: str) -> dict[str, Any] | None:

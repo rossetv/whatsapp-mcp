@@ -1,10 +1,13 @@
 """Tests for WhatsApp MCP server functions."""
 
+import json
 from datetime import datetime
 from unittest.mock import Mock
 
+import pytest
 import requests
 
+import main
 import whatsapp
 from whatsapp import Chat, Contact, Message, chat_to_dict, contact_to_dict, msg_to_dict
 
@@ -239,10 +242,36 @@ class TestContactConversion:
         assert result["name"] is None
 
 
+LATE = "WhatsApp did not deliver the file in time; try again later"
+
+
 def test_a_download_does_not_wait_for_ever(monkeypatch):
     post = Mock(side_effect=requests.ReadTimeout("no answer"))
     monkeypatch.setattr(whatsapp.requests, "post", post)
 
-    assert whatsapp.download_media("m1", "15550000001@s.whatsapp.net") is None
+    with pytest.raises(TimeoutError, match=LATE):
+        whatsapp.download_media("m1", "15550000001@s.whatsapp.net")
 
     assert post.call_args.kwargs.get("timeout") == (5, 120)
+
+
+@pytest.mark.parametrize("tool", ["transcribe_audio", "download_media", "view_media"])
+@pytest.mark.parametrize(
+    ("bridge", "late"),
+    [
+        ({"side_effect": requests.ReadTimeout("no answer")}, True),
+        ({"return_value": Mock(status_code=504, text="too late")}, True),
+        ({"return_value": Mock(status_code=500, text="failed with status code 410")}, False),
+        ({"side_effect": requests.ConnectTimeout("no bridge")}, False),
+    ],
+)
+async def test_a_late_file_is_not_called_expired(monkeypatch, tool, bridge, late):
+    monkeypatch.setattr(whatsapp.requests, "post", Mock(**bridge))
+
+    result = await main.mcp.call_tool(tool, {"message_id": "m1", "chat_jid": "15550000001@s.whatsapp.net"})
+
+    text = (result[0] if isinstance(result, tuple) else result)[0].text
+    assert json.loads(text)["success"] is False
+    assert (LATE in text) is late
+    if tool == "transcribe_audio":
+        assert ("expires media" in text) is not late
