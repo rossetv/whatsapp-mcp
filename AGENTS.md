@@ -7,7 +7,7 @@ This file is the single source of truth for "how to contribute here". `CLAUDE.md
 ## Repository
 
 - **Repo:** [`verygoodplugins/whatsapp-mcp`](https://github.com/verygoodplugins/whatsapp-mcp)
-- **Origin remote:** always `origin` (this fork). PRs, issues, and `gh` commands target this fork, not the upstream `lharries/whatsapp-mcp`.
+- **Remotes:** the fork is the remote `fork`; `origin` is the repository it was forked from. Pushes, PRs, issues and `gh` commands (`--repo`) target the fork, not `origin` or the upstream `lharries/whatsapp-mcp`.
 - **Default branch:** `main`. All PRs target `main`.
 - **Releases:** automated via [release-please](https://github.com/googleapis/release-please) — do **not** hand-edit `CHANGELOG.md` or version numbers.
 

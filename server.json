@@ -71,6 +71,42 @@
     {
       "name": "download_media",
       "description": "Download media from a received message"
+    },
+    {
+      "name": "get_message_status",
+      "description": "See whether a sent message was delivered or read"
+    },
+    {
+      "name": "send_reaction",
+      "description": "Add or remove an emoji reaction"
+    },
+    {
+      "name": "mark_messages_read",
+      "description": "Mark messages as read"
+    },
+    {
+      "name": "view_media",
+      "description": "Show a picture, or a video's first frame"
+    },
+    {
+      "name": "transcribe_audio",
+      "description": "Transcribe a voice note"
+    },
+    {
+      "name": "create_upload_link",
+      "description": "Take a file from another machine, to send it"
+    },
+    {
+      "name": "copy_media_to_app",
+      "description": "Copy a message's file to another of your own apps"
+    },
+    {
+      "name": "create_handed_file_link",
+      "description": "Make a link that another app copies a file to"
+    },
+    {
+      "name": "send_handed_file",
+      "description": "Send a handed-over file, after you say yes"
     }
   ]
 }
