@@ -372,7 +372,7 @@ async def test_other_arguments_than_were_asked_about_send_nothing(server, dirs, 
         arguments, _, state = await ask(session, file_id)
         # The library turns this away before the tool runs.
         done = await answer(session, {**arguments, **changed}, state)
-    assert done["status"] == "not_sent" and bridge.sent == []
+    assert done["success"] is False and bridge.sent == []
 
 
 def context(state=None, reply=YES):
@@ -451,10 +451,13 @@ async def test_time_passing_alone_does_not_refuse_a_yes_but_the_end_does(server,
 
 
 @pytest.mark.parametrize("lost_by", ["ten minutes passing", "a restart"])
-async def test_a_yes_to_a_question_the_library_forgot_says_that_nothing_was_sent(server, dirs, bridge, clock, lost_by):
+async def test_a_yes_repeated_after_the_question_is_lost_does_not_say_that_nothing_was_ever_sent(
+    server, dirs, bridge, clock, lost_by
+):
     file_id = arrive(dirs)
     async with client(server) as session:
         arguments, _, state = await ask(session, file_id)
+        assert (await answer(session, arguments, state))["status"] == "sent"
         if lost_by == "a restart":
             server = main._Server("t")
             main.register_handover_tools(server)
@@ -462,8 +465,8 @@ async def test_a_yes_to_a_question_the_library_forgot_says_that_nothing_was_sent
             clock[0] += 11 * 60
     async with client(server) as session:
         done = await answer(session, arguments, state)
-    assert done["status"] == "not_sent" and "too late" in done["message"]
-    assert bridge.sent == []
+    assert done["status"] == "unclear" and "may have gone" in done["message"]
+    assert len(bridge.sent) == 1
 
 
 @pytest.mark.parametrize("action", ["decline", "cancel"])

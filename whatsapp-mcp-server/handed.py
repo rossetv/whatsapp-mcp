@@ -71,7 +71,7 @@ _NOT_WAITING = {
         "That file waited too long. Get a new link with create_handed_file_link and copy the file to it again."
     ),
 }
-_TOO_LATE = "The answer came too late, so nothing was sent. Call this again to ask anew."
+_LOST = "Nothing was sent now. It may have gone earlier: look in the chat with list_messages before asking again."
 _UNCHECKED = "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
 _UNCLEAR = (
     "It may have been sent. Look in the chat first, with list_messages, and do not send it again: tell the person "
@@ -128,14 +128,14 @@ async def answer_a_lost_question(ctx: ServerRequestContext, call_next: CallNext)
     """Middleware, to run before the library's check of the sealed state.
 
     That check refuses an answer that comes after 10 minutes or after a restart, with a protocol error that says
-    nothing of what to do.
+    nothing of what to do. Such an answer may repeat one that was acted on, so it is not told that nothing was sent.
     """
     try:
         return await call_next(ctx)
     except MCPError as exc:
         if (ctx.params or {}).get("name") != "send_handed_file" or exc.error.data != _BAD_STATE:
             raise
-    answer = {"success": False, "status": "not_sent", "message": _TOO_LATE}
+    answer = {"success": False, "status": "unclear", "message": _LOST}
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=json.dumps(answer))], structured_content={"result": answer}
     )
@@ -320,7 +320,7 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
             "they tell you to."
         )
     if time.time() >= state["end"]:
-        raise _RefusedError(_TOO_LATE)
+        raise _RefusedError("The answer came too late, so nothing was sent. Call this again to ask anew.")
     changed = "What would be sent is no longer what the question showed, so nothing was sent. Call this again to ask."
     if file_id != state["file_id"] or message != state["message"]:
         raise _RefusedError(changed)
