@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"math/rand"
 	"mime"
@@ -107,8 +108,26 @@ func ensureOwnerOnlyDirectory(path string) error {
 	return os.MkdirAll(path, 0o700)
 }
 
-func writeOwnerOnlyFile(path string, data []byte) error {
-	return os.WriteFile(path, data, 0o600)
+// saveNewMediaFile writes an owner-only file where there is none yet, whole or not at all, and says whether it
+// did: one that another download saved meanwhile stays, and is not the caller's to delete.
+func saveNewMediaFile(path string, data []byte) (bool, error) {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".download-*") // made 0600
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = os.Remove(temp.Name()) }()
+	_, err = temp.Write(data)
+	if err := errors.Join(err, temp.Close()); err != nil {
+		return false, err
+	}
+	switch err := os.Link(temp.Name(), path); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrExist):
+		return false, nil
+	default: // a filesystem without hard links: saved, but never claimed as the caller's own
+		return false, os.Rename(temp.Name(), path)
+	}
 }
 
 func validateStorePathComponent(name, value string) error {
@@ -2581,11 +2600,12 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 
 	// Save the downloaded media to file. Owner-only (0600), same reasoning
 	// as the chat directory above.
-	if err := writeOwnerOnlyFile(localPath, mediaData); err != nil {
+	created, err := saveNewMediaFile(localPath, mediaData)
+	if err != nil {
 		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
 	}
 	if written != nil {
-		*written = true
+		*written = created
 	}
 
 	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
