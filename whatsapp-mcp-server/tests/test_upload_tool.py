@@ -62,6 +62,17 @@ def test_the_link_holds_its_token_after_the_address(tmp_path, monkeypatch):
     assert "without the header" in link["message"]
 
 
+def test_the_link_says_which_answer_counts_and_when_to_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
+    message = main.create_upload_link("a.png")["message"]
+    assert "only when the answer is this server's JSON with media_path" in message
+    assert "a sign-in page or a redirect" in message and "whatever the status" in message
+    assert "one new link" in message
+    # One end for what this server refuses, and one for what never reached it.
+    assert message.count("stop and tell the user") == 2
+
+
 def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
     monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")

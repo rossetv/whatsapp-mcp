@@ -617,7 +617,12 @@ def create_upload_link(filename: str) -> dict[str, Any]:
             f"{uploads.KEEP_SECONDS // 60} minutes. If the "
             "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
             "Additional allowed domains. What follows # in the url is the token. It goes in the header, "
-            "as in the command: the address alone, without the header, is refused."
+            "as in the command: the address alone, without the header, is refused. "
+            "The file is there only when the answer is this server's JSON with media_path; the last line is the "
+            "HTTP status. JSON with an error says what to do next: do it once, such as making one new link, and "
+            "if that fails too, stop and tell the user. Any other answer, such as a sign-in page or a redirect, "
+            "came from something in front of this server, whatever the status: run the command once more at most, "
+            "then stop and tell the user."
         ),
     }
 
