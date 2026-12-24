@@ -19,7 +19,9 @@ from typing import Any
 
 import mcp_types as types
 import requests
+from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context
+from mcp.shared.exceptions import MCPError
 
 import uploads
 import whatsapp
@@ -30,6 +32,7 @@ _ANSWER_SECONDS = 5 * 60
 # What must be left of a file's waiting time, so that a yes in its last moments does not find it gone.
 _MARGIN_SECONDS = 2 * 60
 _MOST_CHARACTERS = 4000
+_BAD_STATE = {"reason": "invalid_request_state"}  # how the library marks a state it does not take
 
 _SOURCES = {"whatsapp": "WhatsApp", "archive": "Archive", "budget": "Budget", "icloud": "the iCloud app"}
 _PLACES = {"mail": "Mail", "drive": "iCloud Drive", "messages": "iMessage"}
@@ -68,6 +71,7 @@ _NOT_WAITING = {
         "That file waited too long. Get a new link with create_handed_file_link and copy the file to it again."
     ),
 }
+_TOO_LATE = "The answer came too late, so nothing was sent. Call this again to ask anew."
 _UNCHECKED = "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
 _UNCLEAR = (
     "It may have been sent. Look in the chat first, with list_messages, and do not send it again: tell the person "
@@ -118,6 +122,23 @@ def send(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
         return _act(ctx, file_id, recipient, message)
     except (_RefusedError, whatsapp.HandoverError) as exc:
         return {"success": False, "status": "not_sent", "message": str(exc)}
+
+
+async def answer_a_lost_question(ctx: ServerRequestContext, call_next: CallNext) -> HandlerResult:
+    """Middleware, to run before the library's check of the sealed state.
+
+    That check refuses an answer that comes after 10 minutes or after a restart, with a protocol error that says
+    nothing of what to do.
+    """
+    try:
+        return await call_next(ctx)
+    except MCPError as exc:
+        if (ctx.params or {}).get("name") != "send_handed_file" or exc.error.data != _BAD_STATE:
+            raise
+    answer = {"success": False, "status": "not_sent", "message": _TOO_LATE}
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=json.dumps(answer))], structured_content={"result": answer}
+    )
 
 
 def _can_ask(ctx: Context) -> bool:
@@ -299,7 +320,7 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
             "they tell you to."
         )
     if time.time() >= state["end"]:
-        raise _RefusedError("The answer came too late, so nothing was sent. Call this again to ask anew.")
+        raise _RefusedError(_TOO_LATE)
     changed = "What would be sent is no longer what the question showed, so nothing was sent. Call this again to ask."
     if file_id != state["file_id"] or message != state["message"]:
         raise _RefusedError(changed)

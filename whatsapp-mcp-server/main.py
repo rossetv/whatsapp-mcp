@@ -953,6 +953,7 @@ def register_handover_tools(server: MCPServer) -> None:
     _tool(anyio.Lock(), server, types.ToolAnnotations(read_only_hint=False, destructive_hint=False))(
         create_handed_file_link
     )
+    server.middleware.insert(0, handed.answer_a_lost_question)
     server.tool(
         meta={"anthropic/requiresUserInteraction": True},
         annotations=types.ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True),
