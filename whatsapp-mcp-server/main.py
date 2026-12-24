@@ -955,10 +955,10 @@ def register_handover_tools(server: MCPServer) -> None:
         create_handed_file_link
     )
     server.middleware.insert(0, handed.answer_a_lost_question)
-    server.tool(
-        meta={"anthropic/requiresUserInteraction": True},
-        annotations=types.ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True),
-    )(send_handed_file)
+    # No marker that makes a client ask by itself: the tool's own question is what guards it.
+    server.tool(annotations=types.ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))(
+        send_handed_file
+    )
 
 
 # Longer than proxies keep an idle connection. uvicorn's 5 seconds cut off a call that a proxy sent at that moment.

@@ -546,7 +546,7 @@ async def test_the_tools_say_what_they_do(server):
     async with client(server) as session:
         tools = {t.name: t for t in (await session.list_tools()).tools}
     asking = tools["send_handed_file"]
-    assert asking.meta == {"anthropic/requiresUserInteraction": True}
+    assert not asking.meta  # so it can be always allowed: its own question is the one to answer
     assert asking.annotations.destructive_hint is True
 
 

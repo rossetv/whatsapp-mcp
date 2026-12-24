@@ -78,10 +78,11 @@ In Claude, or any client that can approve a tool once and for all:
 |---|---|
 | Find, read, `get_message_status` | Yes, if you accept that the AI reads any chat without asking |
 | `create_upload_link`, `create_handed_file_link` | Yes: they send nothing |
+| `send_handed_file` | Yes: its own question shows the file, recipient and message, and nothing goes without Submit |
 | `copy_media_to_app` | Yes, if you are the only user of the apps it copies to; [see why](../SECURITY.md#files-handed-between-apps) |
-| `send_message`, `send_file`, `send_audio_message`, `send_handed_file`, `send_reaction`, `mark_messages_read` | **No.** Others see what they do |
+| `send_message`, `send_file`, `send_audio_message`, `send_reaction`, `mark_messages_read` | **No.** Others see what they do |
 
-`send_handed_file` asks its own question whatever you allow, but keep your client's approval on it too.
+The answer to `send_handed_file`'s question comes through your client, so this server has to trust it.
 
 ## Check delivery
 
