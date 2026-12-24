@@ -1406,6 +1406,19 @@ _NOT_THE_UPLOAD = (
 )
 
 
+def _never_reached(error: requests.RequestException) -> bool:
+    """Whether the bridge was not reached at all, so that nothing can have been done."""
+    reason = getattr(error.args[0] if error.args else None, "reason", None)
+    return isinstance(error, requests.ConnectTimeout) or isinstance(reason, NewConnectionError)
+
+
+def _unanswered(error: requests.RequestException) -> str:
+    """What to say when a call that is safe to repeat got no usable answer."""
+    if _never_reached(error):
+        return f"Nothing was done: the bridge could not be reached ({error})"
+    return f"Request error: {error}. It may have worked all the same, and doing it again is safe."
+
+
 def _post_send(payload: dict[str, Any]) -> tuple[bool, str, str | None]:
     """Post to the bridge's /send, and never call a send that may have gone a failed one."""
     url = f"{WHATSAPP_API_BASE_URL}/send"
@@ -1413,8 +1426,7 @@ def _post_send(payload: dict[str, Any]) -> tuple[bool, str, str | None]:
         # The bridge answers within about 500 s; giving up sooner would hide what became of the message.
         response = requests.post(url, json=payload, headers=_bridge_headers(), timeout=(5, 600))
     except requests.RequestException as e:
-        reason = getattr(e.args[0] if e.args else None, "reason", None)
-        if isinstance(e, requests.ConnectTimeout) or isinstance(reason, NewConnectionError):
+        if _never_reached(e):
             return False, f"Nothing was sent: the bridge could not be reached ({e})", None
         return False, f"Request error: {e}. {MAYBE}", None
 
@@ -1613,7 +1625,8 @@ def send_reaction(
             "sender_jid": sender_jid,
         }
 
-        response = requests.post(url, json=payload, headers=_bridge_headers())
+        # WhatsApp may take 75 s to confirm a reaction.
+        response = requests.post(url, json=payload, headers=_bridge_headers(), timeout=(5, 120))
 
         if response.status_code == 200:
             result = response.json()
@@ -1624,7 +1637,7 @@ def send_reaction(
             return False, f"Error: HTTP {response.status_code} - {response.text}"
 
     except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
+        return False, _unanswered(e)
     except json.JSONDecodeError:
         return False, f"Error parsing response: {response.text}"
     except Exception as e:
@@ -1660,6 +1673,7 @@ def mark_messages_read(
             f"{WHATSAPP_API_BASE_URL}/mark-read",
             json=payload,
             headers=_bridge_headers(),
+            timeout=(5, 120),
         )
 
         if response.status_code == 200:
@@ -1668,7 +1682,7 @@ def mark_messages_read(
         return False, f"Error: HTTP {response.status_code} - {response.text}"
 
     except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
+        return False, _unanswered(e)
     except json.JSONDecodeError:
         return False, f"Error parsing response: {response.text}"
     except Exception as e:

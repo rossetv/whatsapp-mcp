@@ -1,4 +1,5 @@
 import importlib
+import socket
 
 import pytest
 
@@ -300,3 +301,42 @@ def test_send_message_without_mentions_omits_mentions_field(monkeypatch):
 
     payload = calls[0]["json"]
     assert "mentions" not in payload
+
+
+@pytest.fixture
+def silent_bridge(monkeypatch):
+    """A bridge that takes a call and never answers it, with the wait for an answer cut short."""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        monkeypatch.setattr(whatsapp, "WHATSAPP_API_BASE_URL", f"http://127.0.0.1:{listener.getsockname()[1]}/api")
+        post = whatsapp.requests.post
+
+        def impatient(*args, timeout=None, **kwargs):
+            assert timeout is not None, "waits for ever"
+            return post(*args, timeout=(timeout[0], 0.1), **kwargs)
+
+        monkeypatch.setattr(whatsapp.requests, "post", impatient)
+        yield listener
+
+
+REPEATABLE = [
+    ("send_reaction", ("12025551234@s.whatsapp.net", "3AABCDEF01234567", "👍")),
+    ("mark_messages_read", (["3AABCDEF01234567"], "12025551234@s.whatsapp.net")),
+]
+
+
+@pytest.mark.parametrize(("func_name", "args"), REPEATABLE)
+def test_a_bridge_that_never_answers_is_given_up_as_maybe_done(silent_bridge, func_name, args):
+    success, message = getattr(whatsapp, func_name)(*args)
+
+    assert success is False
+    assert "may have worked" in message and "again is safe" in message
+
+
+@pytest.mark.parametrize(("func_name", "args"), REPEATABLE)
+def test_a_bridge_that_is_not_there_did_nothing(silent_bridge, func_name, args):
+    silent_bridge.close()
+
+    success, message = getattr(whatsapp, func_name)(*args)
+
+    assert success is False
+    assert message.startswith("Nothing was done")
