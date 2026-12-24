@@ -9,13 +9,24 @@ on:
     types: [checks_requested]
   workflow_dispatch:
 
+# A new push to a pull request stops the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 jobs:
   version-consistency:
     name: Version Consistency
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
       - name: Validate project versions are in sync
@@ -24,62 +35,99 @@ jobs:
   python-lint:
     name: Python Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
       - name: Install dependencies
+        working-directory: whatsapp-mcp-server
         run: |
-          cd whatsapp-mcp-server
-          uv venv
-          uv pip install ruff
+          pip install uv==0.14.0
+          uv sync --locked --extra dev
       - name: Run ruff check
-        run: |
-          cd whatsapp-mcp-server
-          uv run ruff check .
+        working-directory: whatsapp-mcp-server
+        run: uv run --no-sync ruff check .
       - name: Run ruff format check
-        run: |
-          cd whatsapp-mcp-server
-          uv run ruff format --check .
-
-  go-lint:
-    name: Go Lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version: '1.26'
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.12.2
-          working-directory: whatsapp-bridge
-
-  go-build:
-    name: Go Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version: '1.26'
-      - name: Build
-        run: |
-          cd whatsapp-bridge
-          go build -v ./...
+        working-directory: whatsapp-mcp-server
+        run: uv run --no-sync ruff format --check .
 
   python-test:
     name: Python Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
       - name: Install dependencies
+        working-directory: whatsapp-mcp-server
         run: |
-          cd whatsapp-mcp-server
-          uv venv
-          uv pip install -e ".[dev]"
+          pip install uv==0.14.0
+          uv sync --locked --extra dev
       - name: Run tests
+        working-directory: whatsapp-mcp-server
+        run: uv run --no-sync pytest -v -o faulthandler_timeout=60
+
+  go-lint:
+    name: Go Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
+      - name: Install golangci-lint
         run: |
-          cd whatsapp-mcp-server
-          uv run pytest -v
+          curl -fsSL --retry 3 -o tool.tar.gz https://github.com/golangci/golangci-lint/releases/download/v2.12.2/golangci-lint-2.12.2-linux-amd64.tar.gz
+          echo "8df580d2670fed8fa984aac0507099af8df275e665215f5c7a2ae3943893a553  tool.tar.gz" | sha256sum -c -
+          tar -xzf tool.tar.gz -C "$RUNNER_TEMP" --strip-components=1 golangci-lint-2.12.2-linux-amd64/golangci-lint
+          rm tool.tar.gz
+      - name: Run golangci-lint
+        working-directory: whatsapp-bridge
+        run: '"$RUNNER_TEMP/golangci-lint" run ./...'
+
+  go-build:
+    name: Go Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
+      - name: Build
+        working-directory: whatsapp-bridge
+        run: go build -v ./...
+
+  go-test:
+    name: Go Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
+      - name: Run tests
+        working-directory: whatsapp-bridge
+        run: go test -race ./...

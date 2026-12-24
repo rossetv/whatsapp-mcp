@@ -2,7 +2,7 @@ name: Security
 
 on:
   schedule:
-    - cron: "0 0 * * 0" # Weekly on Sunday
+    - cron: "0 0 * * 0"  # Weekly on Sunday
   push:
     branches: [main]
   pull_request:
@@ -11,103 +11,140 @@ on:
     types: [checks_requested]
   workflow_dispatch:
 
+# A new push to a pull request stops the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   codeql-python:
     name: CodeQL Analysis (Python)
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
         with:
           languages: python
-
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
-
+        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
 
   codeql-go:
     name: CodeQL Analysis (Go)
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          go-version: '1.26'
-
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
         with:
           languages: go
-
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
-
+        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
 
   python-audit:
     name: Python Dependency Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
-
-      - name: Install pip-audit
-        run: pip install pip-audit
-
-      - name: Install package dependencies
+      - name: Audit the locked dependencies
+        working-directory: whatsapp-mcp-server
         run: |
-          cd whatsapp-mcp-server
-          pip install -e .
-
-      - name: Audit dependencies
-        run: pip-audit
-        continue-on-error: true
+          pip install uv==0.14.0 pip-audit==2.10.1
+          uv export -q --locked --no-emit-project --extra dev > "$RUNNER_TEMP/requirements.txt"
+          pip-audit --disable-pip -r "$RUNNER_TEMP/requirements.txt"
 
   bandit:
     name: Bandit Security Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
-
-      - name: Install bandit
-        run: pip install bandit
-
+      # B608 flags every f-string that holds SQL, and here they join fixed fragments; CodeQL follows real input into SQL.
       - name: Run bandit
-        run: bandit -r whatsapp-mcp-server/ -ll
-        continue-on-error: true
+        run: |
+          pip install bandit==1.9.4
+          bandit -r whatsapp-mcp-server/ -x whatsapp-mcp-server/tests -ll -ii --skip B608
 
   govulncheck:
     name: Go Vulnerability Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          go-version: '1.26'
-
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
-
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
       - name: Run govulncheck
+        working-directory: whatsapp-bridge
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  secret-scan:
+    name: Secret Scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install gitleaks
         run: |
-          cd whatsapp-bridge
-          govulncheck ./...
-        continue-on-error: true
+          curl -fsSL --retry 3 -o tool.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  tool.tar.gz" | sha256sum -c -
+          tar -xzf tool.tar.gz -C "$RUNNER_TEMP" gitleaks
+          rm tool.tar.gz
+      - name: Look for secrets in the pull request's commits
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="HEAD^1..HEAD^2" .'
+
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: moderate
