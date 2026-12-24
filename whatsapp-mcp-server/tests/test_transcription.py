@@ -377,7 +377,7 @@ def test_ffmpeg_decodes_plain_formats_from_local_files_only(tmp_path):
     before_input = command[: command.index("-i")]
     assert before_input[before_input.index("-protocol_whitelist") + 1] == "file"
     formats = before_input[before_input.index("-format_whitelist") + 1].split(",")
-    assert set(formats) == {"aac", "amr", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
+    assert set(formats) == {"aac", "aiff", "amr", "asf", "caf", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
 
 
 def make_sound(path, *options):
