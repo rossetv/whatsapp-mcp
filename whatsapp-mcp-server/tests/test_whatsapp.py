@@ -275,3 +275,12 @@ async def test_a_late_file_is_not_called_expired(monkeypatch, tool, bridge, late
     assert (LATE in text) is late
     if tool == "transcribe_audio":
         assert ("expires media" in text) is not late
+
+
+def test_a_fetched_file_is_not_named_in_the_log(monkeypatch, capsys):
+    path = "/store/15550001111@s.whatsapp.net/a.pdf"
+    response = Mock(status_code=200)
+    response.json.return_value = {"success": True, "path": path}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: response)
+    assert whatsapp.download_media("M1", "15550001111@s.whatsapp.net") == path
+    assert "15550001111" not in "".join(capsys.readouterr())

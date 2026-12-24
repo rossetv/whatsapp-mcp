@@ -1717,13 +1717,13 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
             result = response.json()
             if result.get("success", False):
                 path = result.get("path")
-                print(f"Media downloaded successfully: {path}")
+                print("Media downloaded successfully")
                 return path
             else:
-                print(f"Download failed: {result.get('message', 'Unknown error')}")
+                print("Download failed")
                 return None
         else:
-            print(f"Error: HTTP {response.status_code} - {response.text}")
+            print(f"Error: HTTP {response.status_code}")
             return None
 
     except requests.ReadTimeout as e:
@@ -1732,10 +1732,10 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
         print(f"Request error: {str(e)}")
         return None
     except json.JSONDecodeError:
-        print(f"Error parsing response: {response.text}")
+        print("Error parsing response")
         return None
     except Exception as e:
-        print(f"Unexpected error: {str(e)}")
+        print(f"Unexpected error: {type(e).__name__}")
         return None
 
 
