@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import time
 import unicodedata
 import urllib.parse
@@ -39,6 +40,7 @@ FILE_ID = re.compile(r"[0-9a-f]{64}")
 FROM_APPS = ("icloud", "whatsapp", "archive", "budget")
 PLACES = ("mail", "drive", "messages")  # inside the iCloud app
 RECORD = ".record"  # no cleaned name starts with a dot
+_MOST_RECORD_BYTES = 4096
 _SINCE = re.compile(
     r"(\d{4})-(\d\d)-(\d\d)[Tt](\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:[Zz]|([+-])([01]\d|2[0-3]):([0-5]\d))", re.ASCII
 )
@@ -303,6 +305,44 @@ class SendFile:
     expires: float
 
 
+def _checked_record(folder: Path, end: float) -> SendFile:
+    """What the record says of its file, believed only as far as it fits the ticket and the file.
+
+    upload_server writes it, and the internet reaches upload_server. Raises ValueError, or OSError.
+    """
+    # Neither a link nor a pipe: the one leads elsewhere, the other never ends.
+    descriptor = os.open(folder / RECORD, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with open(descriptor, "rb") as file:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError("not a regular file")
+        data = file.read(_MOST_RECORD_BYTES + 1)
+    if len(data) > _MOST_RECORD_BYTES:
+        raise ValueError("too large")
+    record = json.loads(data)
+    record["origin"] = record.pop("from")
+    found = SendFile(path=folder / str(record["name"]), **record)  # TypeError for a field too many or too few
+    if not (
+        isinstance(found.name, str)
+        and found.name == clean_name(found.name)
+        and found.content_type == CONTENT_TYPES[os.path.splitext(found.name)[1]]
+        and found.origin in FROM_APPS
+        and (found.place is None or (found.origin == "icloud" and found.place in PLACES))
+        and (found.since is None or type(found.since) in (int, float))
+        and type(found.arrived) in (int, float)
+        and type(found.size) is int
+        and isinstance(found.sha256, str)
+        and FILE_ID.fullmatch(found.sha256)
+        and found.expires == end
+    ):
+        raise ValueError("a field does not fit")
+    if found.since is not None:
+        datetime.fromtimestamp(found.since)  # the question shows it as a date
+    real = os.lstat(found.path)
+    if not stat.S_ISREG(real.st_mode) or real.st_size != found.size:
+        raise ValueError("not the file the record speaks of")
+    return found
+
+
 def read_send_file(tickets: Path, files: Path, file_id: str) -> tuple[SendState, SendFile | None]:
     """What became of a handed-over file, and the file itself when it is here."""
     if not FILE_ID.fullmatch(file_id):
@@ -314,16 +354,19 @@ def read_send_file(tickets: Path, files: Path, file_id: str) -> tuple[SendState,
         return SendState.EXPIRED, None
     folder = files / file_id
     try:
-        record = json.loads((folder / RECORD).read_text())
+        if folder.is_symlink():
+            return SendState.UNKNOWN, None
+        return SendState.HERE, _checked_record(folder, end)
     except FileNotFoundError:
         # A folder left empty is a used link: the file was refused or deleted, and none can follow.
         with contextlib.suppress(FileNotFoundError):
             if not any(folder.iterdir()):
                 return SendState.UNKNOWN, None
-        return SendState.NOT_ARRIVED, None
-    record["origin"] = record.pop("from")
-    found = SendFile(path=folder / record["name"], **record)
-    return (SendState.HERE, found) if found.path.is_file() else (SendState.UNKNOWN, None)
+        # A record that names a file that is gone is not waiting for one either.
+        gone = os.path.lexists(folder / RECORD)
+        return (SendState.UNKNOWN if gone else SendState.NOT_ARRIVED), None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        return SendState.UNKNOWN, None
 
 
 def claim_send_file(tickets: Path, files: Path, file_id: str) -> SendFile | None:

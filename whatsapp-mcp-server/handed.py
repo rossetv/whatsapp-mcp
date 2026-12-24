@@ -295,7 +295,8 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
     if claimed is None:
         raise _RefusedError("That file is being sent or is gone already, so nothing was sent now. Look in the chat.")
     try:
-        if claimed.sha256 != state["sha256"]:
+        # The record could have changed since the words were checked against it.
+        if claimed != file:
             raise _RefusedError(changed)
         return _post(jid, claimed, message)
     finally:

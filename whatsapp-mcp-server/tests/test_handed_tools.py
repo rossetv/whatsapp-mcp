@@ -7,6 +7,7 @@ import logging
 import os
 import sqlite3
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -596,3 +597,108 @@ async def test_the_words_of_a_failure_stay_out_of_the_log(caplog):
         done = await session.call_tool("fails", {})
     assert PERSON in done.content[0].text
     assert "fails" in caplog.text and PERSON not in caplog.text and "Elena" not in caplog.text
+
+
+def rewrite(dirs, file_id, **fields):
+    """The record as whoever holds the upload container could leave it."""
+    record = dirs.files / file_id / uploads.RECORD
+    record.write_text(json.dumps({**json.loads(record.read_text()), **fields}))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"name": "another.pdf"}, {"origin_is": "from"}, {"since": 0}, {"arrived": 0}],
+    ids=["name", "origin", "since", "arrived"],
+)
+async def test_a_record_swapped_as_the_file_is_claimed_sends_nothing(server, dirs, bridge, monkeypatch, fields):
+    file_id = arrive(dirs)
+    (dirs.files / file_id / "another.pdf").write_bytes(PDF)
+    if "origin_is" in fields:
+        fields = {"from": "budget"}
+    claim = uploads.claim_send_file
+
+    def swapped(*args):
+        rewrite(dirs, file_id, **fields)
+        return claim(*args)
+
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        monkeypatch.setattr(uploads, "claim_send_file", swapped)
+        done = await answer(session, arguments, state)
+    assert done["status"] == "not_sent" and bridge.sent == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"name": "invoice\u202egpj.pdf"},
+        {"name": "../store/whatsapp.pdf"},
+        {"name": 5},
+        {"content_type": "image/png"},
+        {"from": "somebody"},
+        {"place": "mail"},
+        {"from": "icloud", "place": "desk"},
+        {"since": "yesterday"},
+        {"since": 1e300},
+        {"since": True},
+        {"size": 1024},
+        {"size": "1258291"},
+        {"sha256": "0"},
+        {"arrived": None},
+        {"expires": 9e9},
+        {"more": 1},
+    ],
+    ids=lambda fields: " ".join(f"{k}={v!r}" for k, v in fields.items())[:40],
+)
+def test_a_record_that_does_not_fit_counts_as_no_file(dirs, clock, fields):
+    file_id = arrive(dirs)
+    for name in ("invoice\u202egpj.pdf", "whatsapp.pdf"):
+        (dirs.files / file_id / name).write_bytes(PDF)
+    rewrite(dirs, file_id, **fields)
+
+    assert uploads.read_send_file(dirs.tickets, dirs.files, file_id) == (uploads.SendState.UNKNOWN, None)
+
+
+def as_a_pipe(path):
+    path.unlink()
+    os.mkfifo(path)
+
+
+def as_a_link(path):
+    moved = path.parent.parent / "moved"
+    path.rename(moved)
+    path.symlink_to(moved)
+
+
+def as_junk(path):
+    path.write_text("[" * 4000)
+
+
+def as_a_flood(path):
+    path.write_text(path.read_text() + " " * 100_000)
+
+
+@pytest.mark.parametrize(
+    "what, damage",
+    [
+        ("record", as_a_pipe),
+        ("record", as_a_link),
+        ("record", as_junk),
+        ("record", as_a_flood),
+        ("file", as_a_pipe),
+        ("file", as_a_link),
+        ("folder", as_a_link),
+    ],
+)
+def test_anything_but_a_small_regular_file_counts_as_no_file(dirs, clock, what, damage):
+    file_id = arrive(dirs)
+    folder = dirs.files / file_id
+    damage({"record": folder / uploads.RECORD, "file": folder / "Boiler warranty 2024.pdf", "folder": folder}[what])
+    read = []
+    # In a thread of its own: reading a pipe that nothing writes to never ends.
+    thread = threading.Thread(
+        target=lambda: read.append(uploads.read_send_file(dirs.tickets, dirs.files, file_id)), daemon=True
+    )
+    thread.start()
+    thread.join(2)
+    assert read == [(uploads.SendState.UNKNOWN, None)]
