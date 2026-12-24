@@ -208,9 +208,11 @@ def _source(file: uploads.SendFile, asked: float) -> str:
 
 
 def _size(size: int) -> str:
-    if size >= 1 << 20:
-        return f"{size / (1 << 20):.1f} MB"
-    return f"{max(1, round(size / 1024))} KB"
+    if size >= 1_000_000:
+        return f"{size / 1_000_000:.1f} MB"
+    if size >= 1000:
+        return f"{size // 1000} KB"
+    return f"{size} bytes"
 
 
 def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple[str, str, str, uploads.SendFile]:

@@ -33,7 +33,7 @@ MODERN = "2026-07-28"
 NUMBER = "15550001111"
 PERSON = f"{NUMBER}@s.whatsapp.net"
 GROUP = "120000000000000001@g.us"
-PDF = b"%PDF-1.7 made up" + b" " * (1_258_291 - 16)
+PDF = b"%PDF-1.7 made up" + b" " * (1_200_000 - 16)
 YES = types.ElicitResult(action="accept", content={})
 # What a server has without any setting for handing files over.
 TOOLS_WITHOUT_HANDOVER = """download_media get_chat get_contact get_contact_chats get_direct_chat_by_contact
@@ -209,6 +209,14 @@ async def test_the_question_names_the_contact_the_file_and_the_message_and_a_yes
         }
     ]
     assert not waits(dirs, file_id)
+
+
+@pytest.mark.parametrize(("size", "said"), [(400, "400 bytes"), (2_999, "2 KB"), (999_999, "999 KB")])
+async def test_the_question_gives_a_small_files_size_in_decimal_units(server, dirs, size, said):
+    file_id = arrive(dirs, content=b"%PDF-".ljust(size))
+    async with client(server) as session:
+        _, words, _ = await ask(session, file_id)
+    assert f"(PDF, {said}, " in words
 
 
 async def test_the_question_for_a_group_says_how_many_are_in_it(server, dirs):
