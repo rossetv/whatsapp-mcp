@@ -38,3 +38,30 @@ uv run upload_server.py
 - Keep both folders in memory if you can (`tmpfs`, `noexec`).
 - The type check catches mislabelled files. It is not a virus scan.
 - When Claude asks to send a file, you see its name and not its content. Approve only a file you asked for.
+
+## Files from your other apps
+
+The upload server can also take a file that another of your apps hands over, to be [sent after you say yes](tools.md#hand-files-between-your-apps). It does so on a second socket, under a second kind of link. A link from `create_upload_link` does not work there, and a link from `create_handed_file_link` does not work on the public socket.
+
+On top of the setup above:
+
+1. Make a third folder, apart from the files folder and not in `WHATSAPP_MEDIA_ROOTS`. Set `WHATSAPP_SEND_FILES` to it for the MCP server, the bridge and the upload server, at the same path, read-only for all but the upload server.
+2. Set `WHATSAPP_SEND_SOCKET` for the upload server, such as `/send-sock/send.sock`.
+3. Put a proxy of your own on that socket, for `POST /drop` and nothing else. Only your own apps may reach it, never the internet.
+
+> [!CAUTION]
+> The second socket has no login and believes what `X-Drop-From` says. The proxy in front of it must remove every `X-Drop-*` header a caller sends, then set `X-Drop-From` itself, to the app it knows the caller to be. Have your public proxy remove `X-Drop-*` too.
+
+An app sends `Host`, `Content-Length`, the file as the body, and:
+
+| Header | Value |
+|---|---|
+| `X-Upload-Token` | The code after `#` in the link |
+| `X-Drop-Name` | The file's name, percent-encoded UTF-8, at most 255 bytes decoded |
+| `X-Drop-Since` | Optional: when the file came into that app, as `2025-03-03T10:00:00Z` |
+| `X-Drop-From` | Set by your proxy: `icloud`, `whatsapp`, `archive` or `budget` |
+| `X-Drop-Place` | Optional, from `icloud` only: `mail`, `drive` or `messages` |
+
+To send a file of one chat to somebody else, add this server's own link and inside address to [`WHATSAPP_HANDOVER`](configuration.md#hand-files-between-your-apps).
+
+`201` means taken. A refusal is `{"error": "…"}`; a link that is unknown, used or without a known `X-Drop-From` gets one and the same `404`. Waiting files are deleted within seconds of being sent or refused, when their time is up, and when the MCP server or the upload server starts, so run one of each. Six of them can take 192 MB.

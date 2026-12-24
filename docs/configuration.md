@@ -19,6 +19,7 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_BRIDGE_PORT` | `8080` | Port of the [bridge API](bridge-api.md) |
 | `WHATSAPP_BRIDGE_TOKEN` | made at first start | The API's password, of 16 characters or more. The MCP server needs the same one |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Folders that files may be sent from: absolute paths, separated by `:` (`;` on Windows) |
+| `WHATSAPP_SEND_FILES` | unset | Folder of [files waiting for a yes](#hand-files-between-your-apps). `/send` refuses what is in it |
 | `WHATSAPP_AUTO_DOWNLOAD_MEDIA` | `true` | Saves attachments as they arrive. If `false`, they are fetched when asked for, which fails once WhatsApp has deleted them |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` | Name under Linked devices. Takes effect the next time you link |
 | `WEBHOOK_ENABLED` | `true` | Sends each new message to `WEBHOOK_URL` |
@@ -41,6 +42,27 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_PARENT_WATCHDOG_S` | `30` | How often, in seconds, `stdio` checks that the client is still there |
 
 The `WHATSAPP_UPLOAD_*` variables are in [Uploads](uploads.md), and `WHATSAPP_HUB_URL` in [Run on macOS](macos.md).
+
+## Hand files between your apps
+
+For the [hand-over tools](tools.md#hand-files-between-your-apps). Nothing changes until you set these.
+
+| Variable | Set it on | What it does |
+|---|---|---|
+| `WHATSAPP_HANDOVER` | MCP server | Where `copy_media_to_app` may copy to. Unset: no such tool |
+| `WHATSAPP_SEND_FILES` | MCP server, bridge, upload server | Folder where files wait for your yes: an absolute path that exists, the same for all three. Unset: nothing can be sent this way |
+| `WHATSAPP_SEND_SOCKET` | upload server | Its [second socket](uploads.md#files-from-your-other-apps). Set it together with `WHATSAPP_SEND_FILES`, or neither |
+| `TZ` | MCP server | Time zone of the date in the question, such as `Europe/Paris`. Containers are often on UTC |
+
+`WHATSAPP_HANDOVER` is a comma-separated list, one entry for each app: how its links begin, then where this server reaches it.
+
+```env
+WHATSAPP_HANDOVER=https://archive.example.com/drop#=http://archive-inside:8000/drop
+```
+
+A link that begins any other way is refused before anything is read. The inside address is plain HTTP and is called directly, past any `HTTP_PROXY`, so keep it on a network of your own.
+
+`create_handed_file_link` and `send_handed_file` also need [uploads](uploads.md) set up (`WHATSAPP_UPLOAD_URL` and `WHATSAPP_UPLOAD_TICKETS`).
 
 ## Serve over HTTP
 

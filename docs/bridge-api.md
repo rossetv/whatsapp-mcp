@@ -19,6 +19,15 @@ curl http://127.0.0.1:8080/api/health \
 | `POST /download` | `message_id`, `chat_jid` | Saves an attachment and gives its path |
 | `POST /preview` | `message_id`, `chat_jid`, `max_dimension` | Gives a picture as a JPEG, its longer side at most `max_dimension` pixels (1 to 2048) |
 | `POST /history` | `chat_jid`, `count` | Asks for [older messages](history.md) |
+| `POST /send-handed` | `recipient`, `path`, `file_name`, `caption`, `sha256` | Sends a file that waits in `WHATSAPP_SEND_FILES` |
+| `POST /recipient` | `jid` | Says what a recipient is |
+
+`/send-handed` takes a full JID, a path inside `WHATSAPP_SEND_FILES`, a plain file name and the file's SHA-256, and is the only way to send from that folder: `/send` refuses it. Read `status` in the answer, not the HTTP code: `sent` (with `message_id`), `not_sent` or `unclear`, which means it may have gone. A send can take 75 seconds. The bridge asks nobody and does not count sends: whoever holds the token is trusted to have asked. An Ogg file with a caption goes as a document.
+
+`/recipient` takes the full JID of a person or a group and answers `success` and `kind` (`person` or `group`), and:
+
+- for a person, `phone_jid` (missing for a `@lid` whose number is unknown) and, when asked about a number, `on_whatsapp`;
+- for a group, `name`, `participants` (you among them), `not_in_contacts`, how many of the others have no full name in your address book (missing when it could not be read), and `people_digest`, a SHA-256 that changes when who is in the group does.
 
 `state` is `connected`, `connecting`, `pairing`, `disconnected`, `logged_out`, `outdated` or `error`. Treat the QR code as a password while it lasts.
 
