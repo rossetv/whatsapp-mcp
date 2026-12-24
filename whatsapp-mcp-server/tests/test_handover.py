@@ -167,6 +167,37 @@ def test_no_clear_answer_after_the_file_went_out_is_unclear(app, file, reply):
     assert CODE not in outcome.message
 
 
+def test_a_5xx_with_words_after_the_file_went_out_is_unclear_and_quotes_them(app, file):
+    words = b'{"error": "The app  did not answer %s"}' % CODE.encode()
+    server = app(after_body(answer(b"503 Service Unavailable", words, b"Retry-After: 9\r\n")))
+
+    outcome = handover.copy_file(server.targets, LINK, file, "a.pdf", None)
+
+    assert (outcome.result, outcome.status, outcome.wait) == ("unclear", 503, 9)
+    assert server.body == b"the file's bytes"
+    assert "not known whether" in outcome.message
+    assert "Look in that app" in outcome.message
+    assert '"The app did not answer [code]"' in outcome.message
+    assert "Not taken" not in outcome.message
+    assert "ask that app for a new link" not in outcome.message
+
+
+def test_a_5xx_with_words_before_the_file_says_nothing_was_sent(app, file):
+    def respond(app, conn, stream):
+        conn.sendall(answer(b"503 Service Unavailable", b'{"error": "full"}', b"Retry-After: 9\r\n"))
+        conn.shutdown(socket.SHUT_WR)
+        app.body = stream.read()
+
+    server = app(respond)
+
+    outcome = handover.copy_file(server.targets, LINK, file, "a.pdf", None)
+
+    assert (outcome.result, outcome.wait, server.body) == ("not_sent", 9, b"")
+    assert outcome.message.startswith("Nothing was sent")
+    assert "Wait 9 seconds" in outcome.message
+    assert '"full"' in outcome.message
+
+
 def test_an_app_that_never_says_continue_still_gets_the_file(app, file, monkeypatch):
     monkeypatch.setattr(handover, "_CONTINUE_SECONDS", 0.01)
 
