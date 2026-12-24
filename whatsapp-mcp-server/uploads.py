@@ -3,8 +3,13 @@
 Shared by the MCP server, which makes the tickets, and upload_server, which faces
 the internet. Standard library only, so that upload_server loads nothing that can
 reach a chat.
+
+A "send" ticket takes a file that another app hands over, which waits until a send of
+it is approved. The MCP server can only write the tickets folder, so its claim on such
+a file and its "done with it" are files there, which upload_server's sweep obeys.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -12,6 +17,10 @@ import re
 import secrets
 import time
 import unicodedata
+import urllib.parse
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
+from enum import Enum
 from pathlib import Path
 
 TICKET_SECONDS = 15 * 60
@@ -21,14 +30,39 @@ MAX_LIVE_TICKETS = 50  # used ones count until they expire
 MAX_BYTES = 32 * 1024 * 1024
 MAX_STEM_BYTES = 100
 HEAD_BYTES = 4096
+# A claimed file outlives its waiting time, so that it is not deleted mid-send, but not by more than this.
+CLAIM_SECONDS = 10 * 60
+MAX_NAME_BYTES = 255
 
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+FILE_ID = re.compile(r"[0-9a-f]{64}")
+FROM_APPS = ("icloud", "whatsapp", "archive", "budget")
+PLACES = ("mail", "drive", "messages")  # inside the iCloud app
+RECORD = ".record"  # no cleaned name starts with a dot
+_SINCE = re.compile(
+    r"(\d{4})-(\d\d)-(\d\d)[Tt](\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:[Zz]|([+-])([01]\d|2[0-3]):([0-5]\d))", re.ASCII
+)
 
 _PICTURES = {".jpg", ".jpeg", ".png"}
 _OFFICE = {".docx", ".xlsx", ".pptx"}
 _VIDEOS = {".mp4", ".mov"}
 _TEXT = {".txt", ".csv"}
 ALLOWED = _PICTURES | _OFFICE | _VIDEOS | _TEXT | {".pdf", ".ogg"}
+
+_OPENXML = "application/vnd.openxmlformats-officedocument."
+CONTENT_TYPES = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".pdf": "application/pdf",
+    ".ogg": "audio/ogg",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".docx": _OPENXML + "wordprocessingml.document",
+    ".xlsx": _OPENXML + "spreadsheetml.sheet",
+    ".pptx": _OPENXML + "presentationml.presentation",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+}
 
 
 class UploadError(ValueError):
@@ -101,10 +135,15 @@ def create_ticket(directory: Path, filename: str) -> tuple[str, float]:
 
     token = secrets.token_urlsafe(32)
     expires = now + TICKET_SECONDS
-    partial = directory / f"{ticket_id(token)}.partial"
-    partial.write_text(json.dumps({"name": name, "expires": expires}))
-    partial.rename(partial.with_suffix(".json"))
+    write_json(directory / f"{ticket_id(token)}.json", {"name": name, "expires": expires})
     return token, expires
+
+
+def write_json(path: Path, data: dict) -> None:
+    """Write a file that is never seen half-written."""
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(data))
+    partial.rename(path)
 
 
 def read_ticket(directory: Path, token: str) -> str | None:
@@ -116,3 +155,175 @@ def read_ticket(directory: Path, token: str) -> str | None:
     except FileNotFoundError:
         return None
     return ticket["name"] if time.time() < ticket["expires"] else None
+
+
+def _send(tickets: Path) -> Path:
+    # A folder of their own, so that neither kind of ticket can pass for the other.
+    return tickets / "send"
+
+
+def create_send_ticket(tickets: Path) -> tuple[str, str, float]:
+    """A ticket for one handed-over file: the code that drops it, the id that names it, and when it ends."""
+    directory = _send(tickets)
+    directory.mkdir(exist_ok=True)
+    now = time.time()
+    live = 0
+    for path in directory.iterdir():
+        # Marks and tickets alike stay longer than any file they speak of.
+        age = now - path.stat().st_mtime
+        if age > KEEP_SECONDS:
+            path.unlink(missing_ok=True)
+        elif path.suffix == ".json" and age <= TICKET_SECONDS:
+            live += 1
+    if live >= MAX_LIVE_TICKETS:
+        raise UploadError("Too many links for handed-over files are open. Try again in 15 minutes.")
+    token, file_id = secrets.token_urlsafe(32), secrets.token_hex(32)
+    expires = now + TICKET_SECONDS
+    write_json(directory / f"{ticket_id(token)}.json", {"id": file_id, "expires": expires})
+    return token, file_id, expires
+
+
+def clear_send_tickets(tickets: Path) -> None:
+    """For the MCP server's start: no send ticket, claim or mark lives through a restart."""
+    for path in _send(tickets).glob("*"):
+        path.unlink(missing_ok=True)
+
+
+def read_send_ticket(tickets: Path, token: str) -> dict | None:
+    """The file id and end of a send ticket, or None when the code is good for nothing."""
+    if not TOKEN.fullmatch(token):
+        return None
+    try:
+        ticket = json.loads((_send(tickets) / f"{ticket_id(token)}.json").read_text())
+    except FileNotFoundError:
+        return None
+    return ticket if time.time() < ticket["expires"] else None
+
+
+def _ticket_end(tickets: Path, file_id: str) -> float | None:
+    for path in _send(tickets).glob("*.json"):
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            ticket = json.loads(path.read_text())
+            if ticket["id"] == file_id:
+                return ticket["expires"]
+    return None
+
+
+def drop_details(giver: str, name: str | None, since: str | None, place: str | None) -> dict:
+    """Check what the headers say of a handed-over file. The giver itself is checked by the caller."""
+    decoded = None
+    if name and name.isascii():
+        raw = urllib.parse.unquote_to_bytes(name)
+        if len(raw) <= MAX_NAME_BYTES:
+            with contextlib.suppress(UnicodeDecodeError):
+                decoded = raw.decode()
+    if decoded is None:
+        raise UploadError(
+            f"Send the file's name in X-Drop-Name, percent-encoded UTF-8 of at most {MAX_NAME_BYTES} bytes."
+        )
+    if place is not None and (giver != "icloud" or place not in PLACES):
+        raise UploadError(f"Leave X-Drop-Place out, or from icloud set it to one of: {', '.join(PLACES)}.")
+    return {
+        "name": clean_name(decoded),
+        "from": giver,
+        "place": place,
+        "since": None if since is None else _moment(since),
+    }
+
+
+def _moment(since: str) -> float:
+    """An RFC 3339 time as seconds. Parsed here, to keep the text away from a parser written in C."""
+    refusal = UploadError("X-Drop-Since must be a past time as in 2025-03-03T10:00:00Z. Correct it or leave it out.")
+    match = _SINCE.fullmatch(since)
+    if not match:
+        raise refusal
+    *fields, sign, hours, minutes = match.groups()
+    offset = timedelta(hours=int(hours or 0), minutes=int(minutes or 0))
+    try:
+        moment = datetime(*map(int, fields), tzinfo=timezone(-offset if sign == "-" else offset))
+        seconds = moment.timestamp()
+        datetime.fromtimestamp(seconds, UTC)  # the reader's way back must work too
+    except (ValueError, OverflowError):
+        raise refusal from None
+    if seconds > time.time() + 24 * 60 * 60:
+        raise refusal
+    return seconds
+
+
+class SendState(Enum):
+    UNKNOWN = "no such file"  # never was, or sent, refused or deleted
+    NOT_ARRIVED = "not arrived"
+    HERE = "here"
+    EXPIRED = "out of time"
+
+
+@dataclass(frozen=True)
+class SendFile:
+    path: Path
+    name: str
+    origin: str  # one of FROM_APPS
+    place: str | None
+    since: float | None
+    size: int
+    sha256: str
+    content_type: str
+    arrived: float
+    expires: float
+
+
+def read_send_file(tickets: Path, files: Path, file_id: str) -> tuple[SendState, SendFile | None]:
+    """What became of a handed-over file, and the file itself when it is here."""
+    if not FILE_ID.fullmatch(file_id):
+        return SendState.UNKNOWN, None
+    end = _ticket_end(tickets, file_id)
+    if end is None or (_send(tickets) / f"{file_id}.done").exists():
+        return SendState.UNKNOWN, None
+    if time.time() >= end:
+        return SendState.EXPIRED, None
+    folder = files / file_id
+    try:
+        record = json.loads((folder / RECORD).read_text())
+    except FileNotFoundError:
+        # A folder left empty is a used link: the file was refused or deleted, and none can follow.
+        with contextlib.suppress(FileNotFoundError):
+            if not any(folder.iterdir()):
+                return SendState.UNKNOWN, None
+        return SendState.NOT_ARRIVED, None
+    record["origin"] = record.pop("from")
+    found = SendFile(path=folder / record["name"], **record)
+    return (SendState.HERE, found) if found.path.is_file() else (SendState.UNKNOWN, None)
+
+
+def claim_send_file(tickets: Path, files: Path, file_id: str) -> SendFile | None:
+    """Take a file that is here in order to send it. Only one caller ever gets it."""
+    found = read_send_file(tickets, files, file_id)[1]
+    if found is None:
+        return None
+    try:
+        (_send(tickets) / f"{file_id}.claim").touch(exist_ok=False)
+    except FileExistsError:
+        return None
+    return found
+
+
+def finish_send_file(tickets: Path, file_id: str) -> None:
+    """Mark a file as sent or refused, for upload_server to delete."""
+    if FILE_ID.fullmatch(file_id):
+        (_send(tickets) / f"{file_id}.done").touch()
+
+
+def send_file_over(tickets: Path, files: Path, file_id: str) -> bool:
+    """Say whether what waits under this id is to be deleted now."""
+    marks = _send(tickets)
+    if (marks / f"{file_id}.done").exists():
+        return True
+    try:
+        record = json.loads((files / file_id / RECORD).read_text())
+    except FileNotFoundError:
+        return False  # still coming in
+    if _ticket_end(tickets, file_id) is None:
+        return True  # the MCP server started again
+    try:
+        return time.time() > (marks / f"{file_id}.claim").stat().st_mtime + CLAIM_SECONDS
+    except FileNotFoundError:
+        return time.time() >= record["expires"]
