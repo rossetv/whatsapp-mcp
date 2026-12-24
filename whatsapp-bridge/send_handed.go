@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -192,6 +193,9 @@ type RecipientResponse struct {
 	Participants int    `json:"participants,omitempty"`
 	PhoneJID     string `json:"phone_jid,omitempty"`
 	OnWhatsApp   *bool  `json:"on_whatsapp,omitempty"`
+	// Of a group: how many are not in the address book (nil: it could not be read), and who is in it.
+	NotInContacts *int   `json:"not_in_contacts,omitempty"`
+	PeopleDigest  string `json:"people_digest,omitempty"`
 }
 
 // Seams for handler tests, which have no connected client.
@@ -262,7 +266,9 @@ func describeRecipient(ctx context.Context, client *whatsmeow.Client, asked stri
 		if err != nil {
 			return http.StatusBadGateway, RecipientResponse{Message: fmt.Sprintf("Could not ask WhatsApp about the group: %v", err)}
 		}
-		return http.StatusOK, RecipientResponse{Success: true, Kind: "group", Name: info.Name, Participants: len(info.Participants)}
+		answer := RecipientResponse{Success: true, Kind: "group", Name: info.Name}
+		describePeople(ctx, client, info.Participants, &answer)
+		return http.StatusOK, answer
 	}
 
 	answer := RecipientResponse{Success: true, Kind: "person"}
@@ -281,6 +287,80 @@ func describeRecipient(ctx context.Context, client *whatsmeow.Client, asked stri
 		answer.OnWhatsApp = &on
 	}
 	return http.StatusOK, answer
+}
+
+// describePeople counts a group's people, the user among them, and those of the others the user has not saved.
+func describePeople(ctx context.Context, client *whatsmeow.Client, people []types.GroupParticipant, answer *RecipientResponse) {
+	if len(people) == 0 {
+		return
+	}
+	var self []types.JID
+	if client.Store.ID != nil {
+		self = append(self, client.Store.ID.ToNonAD())
+	}
+	if !client.Store.LID.IsEmpty() {
+		self = append(self, client.Store.LID.ToNonAD())
+	}
+	ids := make([]string, 0, len(people))
+	unsaved, listed, readable := 0, false, true
+	for _, p := range people {
+		ids = append(ids, p.JID.ToNonAD().String())
+		isSelf := func(j types.JID) bool { return !j.IsEmpty() && slices.Contains(self, j.ToNonAD()) }
+		if isSelf(p.JID) || isSelf(p.PhoneNumber) || isSelf(p.LID) {
+			listed = true
+			continue
+		}
+		saved, err := inAddressBook(ctx, client, p)
+		if err != nil {
+			readable = false
+		} else if !saved {
+			unsaved++
+		}
+	}
+	answer.Participants = len(people)
+	if !listed {
+		answer.Participants++
+	}
+	slices.Sort(ids)
+	digest := sha256.Sum256([]byte(strings.Join(ids, "\n")))
+	answer.PeopleDigest = hex.EncodeToString(digest[:])
+	if readable {
+		answer.NotInContacts = &unsaved
+	}
+}
+
+// inAddressBook goes by the full name alone: the others can choose every other name. Someone whose number
+// is not known does not count as saved.
+func inAddressBook(ctx context.Context, client *whatsmeow.Client, p types.GroupParticipant) (bool, error) {
+	number := p.PhoneNumber.ToNonAD()
+	if number.Server != types.DefaultUserServer {
+		number = resolveUserJID(client, p.JID, types.EmptyJID)
+	}
+	if number.Server != types.DefaultUserServer {
+		return false, nil
+	}
+	lid := p.LID.ToNonAD()
+	if p.JID.Server == types.HiddenUserServer {
+		lid = p.JID.ToNonAD()
+	} else if lid.IsEmpty() {
+		var err error
+		if lid, err = client.Store.LIDs.GetLIDForPN(ctx, number); err != nil {
+			return false, err
+		}
+	}
+	for _, id := range []types.JID{number, lid} {
+		if id.IsEmpty() {
+			continue
+		}
+		contact, err := client.Store.Contacts.GetContact(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		if strings.TrimSpace(contact.FullName) != "" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func registerHandedEndpoints(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc, client *whatsmeow.Client, messageStore *MessageStore) {

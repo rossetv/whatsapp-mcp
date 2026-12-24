@@ -5,10 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"go.mau.fi/whatsmeow/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -214,7 +217,7 @@ func TestRecipientDescribesGroupsAndPeople(t *testing.T) {
 	originalGroup, originalOn := groupInfoOf, isOnWhatsApp
 	t.Cleanup(func() { groupInfoOf, isOnWhatsApp = originalGroup, originalOn })
 	groupInfoOf = func(context.Context, *whatsmeow.Client, types.JID) (*types.GroupInfo, error) {
-		return &types.GroupInfo{GroupName: types.GroupName{Name: "X"}, Participants: make([]types.GroupParticipant, 12)}, nil
+		return &types.GroupInfo{GroupName: types.GroupName{Name: "X"}}, nil
 	}
 	isOnWhatsApp = func(_ context.Context, _ *whatsmeow.Client, phones []string) ([]types.IsOnWhatsAppResponse, error) {
 		return []types.IsOnWhatsAppResponse{{IsIn: phones[0] == "+15550100"}}, nil
@@ -223,7 +226,6 @@ func TestRecipientDescribesGroupsAndPeople(t *testing.T) {
 		types.NewJID("900", types.HiddenUserServer): types.NewJID("15550100", types.DefaultUserServer),
 	}})
 	for jid, want := range map[string]string{
-		"123-456@g.us":            `{"success":true,"kind":"group","name":"X","participants":12}`,
 		"15550100@s.whatsapp.net": `{"success":true,"kind":"person","phone_jid":"15550100@s.whatsapp.net","on_whatsapp":true}`,
 		"15550199@s.whatsapp.net": `{"success":true,"kind":"person","phone_jid":"15550199@s.whatsapp.net","on_whatsapp":false}`,
 		"900@lid":                 `{"success":true,"kind":"person","phone_jid":"15550100@s.whatsapp.net"}`,
@@ -234,5 +236,67 @@ func TestRecipientDescribesGroupsAndPeople(t *testing.T) {
 		if got, _ := json.Marshal(resp); string(got) != want {
 			t.Errorf("%s: %s", jid, got)
 		}
+	}
+}
+
+type savedContacts struct {
+	store.NoopStore
+	names map[types.JID]types.ContactInfo
+}
+
+func (s *savedContacts) GetContact(_ context.Context, id types.JID) (types.ContactInfo, error) {
+	return s.names[id], s.Error
+}
+
+func TestRecipientCountsWhoInAGroupIsNotInTheAddressBook(t *testing.T) {
+	original := groupInfoOf
+	t.Cleanup(func() { groupInfoOf = original })
+	phone := func(n string) types.JID { return types.NewJID(n, types.DefaultUserServer) }
+	lid := func(n string) types.JID { return types.NewJID(n, types.HiddenUserServer) }
+	self := types.GroupParticipant{JID: lid("1"), PhoneNumber: phone("15550001")}
+	people := []types.GroupParticipant{
+		{JID: phone("15550002")},                        // saved under the number
+		{JID: lid("3")},                                 // hidden, number known to the store, saved under the number
+		{JID: lid("4"), PhoneNumber: phone("15550004")}, // saved under the lid
+		{JID: phone("15550005")},                        // only names chosen by others
+		{JID: lid("6")},                                 // number not known, though saved under the lid
+	}
+	contacts := &savedContacts{names: map[types.JID]types.ContactInfo{
+		phone("15550002"): {FullName: "A"},
+		phone("15550003"): {FullName: "B"},
+		lid("4"):          {FullName: "C"},
+		phone("15550005"): {PushName: "Mum", BusinessName: "Mum", FirstName: "Mum"},
+		lid("6"):          {FullName: "D"},
+	}}
+	client := newTestClientWithSelf(&mockLIDStore{pnByLID: map[types.JID]types.JID{lid("3"): phone("15550003")}}, phone("15550001"))
+	client.Store.Contacts = contacts
+	ask := func(members []types.GroupParticipant) RecipientResponse {
+		groupInfoOf = func(context.Context, *whatsmeow.Client, types.JID) (*types.GroupInfo, error) {
+			return &types.GroupInfo{Participants: members}, nil
+		}
+		var resp RecipientResponse
+		postJSON(t, client, "/api/recipient", sendToken, RecipientRequest{JID: "123-456@g.us"}, &resp)
+		return resp
+	}
+
+	listed := ask(append([]types.GroupParticipant{self}, people...))
+	if listed.Participants != 6 || listed.NotInContacts == nil || *listed.NotInContacts != 2 {
+		t.Fatalf("with the user listed: %+v", listed)
+	}
+	if left := ask(people); left.Participants != 6 || *left.NotInContacts != 2 {
+		t.Errorf("with the user left out: %+v", left)
+	}
+	reversed := slices.Clone(append([]types.GroupParticipant{self}, people...))
+	slices.Reverse(reversed)
+	if again := ask(reversed); again.PeopleDigest == "" || again.PeopleDigest != listed.PeopleDigest {
+		t.Errorf("the order changed the digest")
+	}
+	swapped := append([]types.GroupParticipant{self, {JID: phone("15550009")}}, people[1:]...)
+	if ask(swapped).PeopleDigest == listed.PeopleDigest {
+		t.Errorf("somebody swapped left the digest the same")
+	}
+	contacts.Error = errors.New("locked")
+	if broken := ask(people); broken.NotInContacts != nil || broken.PeopleDigest == "" {
+		t.Errorf("with contacts unreadable: %+v", broken)
 	}
 }

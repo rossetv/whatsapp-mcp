@@ -46,7 +46,14 @@ class Bridge:
         self.asked = []
         self.sent = []
         self.person = {"success": True, "kind": "person", "phone_jid": PERSON, "on_whatsapp": True}
-        self.group = {"success": True, "kind": "group", "name": "Made-up Group", "participants": 12}
+        self.group = {
+            "success": True,
+            "kind": "group",
+            "name": "Made-up Group",
+            "participants": 12,
+            "not_in_contacts": 0,
+            "people_digest": "a" * 64,
+        }
         self.send_answer = {"status": "sent", "message": "Message sent", "message_id": "ID1"}
 
     def post(self, url, json=None, **_):
@@ -207,9 +214,34 @@ async def test_the_question_for_a_group_says_how_many_are_in_it(server, dirs):
     async with client(server) as session:
         _, words, _ = await ask(session, file_id, GROUP, "")
     assert words == (
-        "WhatsApp: Send to the group ‘Made-up Group’, 12 people, on WhatsApp the file ‘Boiler warranty 2024.pdf’ "
+        "WhatsApp: Send to the group ‘Made-up Group’, 12 people, all in your contacts, on WhatsApp the file ‘Boiler warranty 2024.pdf’ "
         "(PDF, 1.2 MB, in Archive since 2 minutes ago)? Submit sends it. No message."
     )
+
+
+@pytest.mark.parametrize(
+    "unsaved, said",
+    [
+        (3, "12 people, 3 of them not in your contacts, on"),
+        (None, "12 people (your contacts could not be checked), on"),
+    ],
+)
+async def test_the_question_says_how_many_of_a_group_are_strangers(server, dirs, bridge, unsaved, said):
+    bridge.group["not_in_contacts"] = unsaved
+    if unsaved is None:
+        del bridge.group["not_in_contacts"]
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        _, words, _ = await ask(session, file_id, GROUP)
+    assert said in words
+
+
+async def test_a_bridge_that_does_not_say_who_is_in_a_group_is_not_guessed_for(server, dirs, bridge):
+    del bridge.group["not_in_contacts"], bridge.group["people_digest"]
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": GROUP})
+    assert "Update the bridge" in done["message"] and waits(dirs, file_id)
 
 
 async def test_a_name_the_other_side_chose_is_not_shown(server, dirs, store):
@@ -342,8 +374,18 @@ def another_size_of_group(dirs, store, bridge, file_id):
     bridge.group["participants"] = 13
 
 
+def somebody_swapped_in_the_group(dirs, store, bridge, file_id):
+    bridge.group["people_digest"] = "b" * 64
+
+
 @pytest.mark.parametrize(
-    "recipient, change", [(NUMBER, another_name), (NUMBER, another_file), (GROUP, another_size_of_group)]
+    "recipient, change",
+    [
+        (NUMBER, another_name),
+        (NUMBER, another_file),
+        (GROUP, another_size_of_group),
+        (GROUP, somebody_swapped_in_the_group),
+    ],
 )
 async def test_what_changed_since_the_question_is_not_sent(server, dirs, store, bridge, recipient, change):
     file_id = arrive(dirs)

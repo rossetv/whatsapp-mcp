@@ -62,6 +62,7 @@ _NOT_WAITING = {
         "That file waited too long. Get a new link with create_handed_file_link and copy the file to it again."
     ),
 }
+_UNCHECKED = "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
 _UNCLEAR = (
     "It may have been sent. Look in the chat first, with list_messages, and do not send it again: tell the person "
     "what you find."
@@ -147,12 +148,27 @@ def _waiting_file(file_id: str) -> uploads.SendFile:
     return found
 
 
-def _to(recipient: str) -> tuple[str, str]:
-    """The exact JID to send to, and how the question names it."""
+def _group(info: dict, known_as: str) -> tuple[str, str]:
+    """How the question names a group, and the bridge's digest of who is in it."""
+    name, people, digest = _shown(info.get("name") or known_as), info["participants"], info.get("people_digest")
+    unsaved = info.get("not_in_contacts")
+    if not isinstance(digest, str) or not digest:
+        raise _RefusedError(
+            "Nothing was sent: the WhatsApp bridge is too old to say who is in a group. Update the bridge."
+        )
+    if not isinstance(people, int) or people < 1:
+        raise _RefusedError(_UNCHECKED)
+    who = f"the group ‘{name}’, {people} {'person' if people == 1 else 'people'}"
+    if not isinstance(unsaved, int):
+        return f"{who} (your contacts could not be checked),", digest
+    if unsaved:
+        return f"{who}, {unsaved} of them not in your contacts,", digest
+    return f"{who}, all in your contacts,", digest
+
+
+def _to(recipient: str) -> tuple[str, str, str]:
+    """The exact JID to send to, how the question names it, and for a group who is in it."""
     found = whatsapp.resolve_recipient(recipient)
-    unchecked = (
-        "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
-    )
     try:
         response = requests.post(
             f"{whatsapp.WHATSAPP_API_BASE_URL}/recipient",
@@ -162,22 +178,18 @@ def _to(recipient: str) -> tuple[str, str]:
         )
         info = response.json()
         if response.status_code != 200 or info["success"] is not True:
-            raise _RefusedError(unchecked)
+            raise _RefusedError(_UNCHECKED)
         if found.is_group:
-            name, people = _shown(info.get("name") or found.name), info["participants"]
-            if not isinstance(people, int) or people < 1:
-                raise _RefusedError(unchecked)
-            # WhatsApp's list of a group's participants holds the person too.
-            return found.jid, f"the group ‘{name}’, {people} {'person' if people == 1 else 'people'},"
+            return found.jid, *_group(info, found.name)
         if not info.get("phone_jid") or info.get("on_whatsapp") is not True:
             raise _RefusedError(
                 f"{found.number} is not on WhatsApp, so nothing was sent. Check the number with the person."
             )
     except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
-        raise _RefusedError(unchecked) from None
+        raise _RefusedError(_UNCHECKED) from None
     if found.name:
-        return found.jid, f"‘{_shown(found.name)}’, {found.number},"
-    return found.jid, f"{found.number} (not in your contacts),"
+        return found.jid, f"‘{_shown(found.name)}’, {found.number},", ""
+    return found.jid, f"{found.number} (not in your contacts),", ""
 
 
 def _source(file: uploads.SendFile, asked: float) -> str:
@@ -198,10 +210,10 @@ def _size(size: int) -> str:
     return f"{max(1, round(size / 1024))} KB"
 
 
-def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple[str, str, uploads.SendFile]:
-    """The words of the question, with the exact JID and the file they speak of."""
+def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple[str, str, str, uploads.SendFile]:
+    """The words of the question, with the exact JID, the group's people and the file they speak of."""
     file = _waiting_file(file_id)
-    jid, who = _to(recipient)
+    jid, who, people = _to(recipient)
     said = f"Message: ‘{_shown(message)}’" if message else "No message."
     words = (
         f"WhatsApp: Send to {who} on WhatsApp the file ‘{_shown(file.name)}’ "
@@ -212,7 +224,7 @@ def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple
             "The message is too long to be shown whole in the question, so nothing was sent. Shorten it, or send "
             "the text on its own with send_message."
         )
-    return words, jid, file
+    return words, jid, people, file
 
 
 def _digest(words: str) -> str:
@@ -221,7 +233,7 @@ def _digest(words: str) -> str:
 
 def _ask(file_id: str, recipient: str, message: str) -> types.InputRequiredResult:
     asked = time.time()
-    words, jid, file = _question(file_id, recipient, message, asked)
+    words, jid, people, file = _question(file_id, recipient, message, asked)
     end = min(asked + _ANSWER_SECONDS, file.expires - _MARGIN_SECONDS)
     if end <= asked:
         raise _RefusedError(
@@ -235,6 +247,7 @@ def _ask(file_id: str, recipient: str, message: str) -> types.InputRequiredResul
         "sha256": file.sha256,
         "name": file.name,
         "jid": jid,
+        "people": people,
         "message": message,
         "asked": asked,
         "end": end,
@@ -284,8 +297,9 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
     changed = "What would be sent is no longer what the question showed, so nothing was sent. Call this again to ask."
     if file_id != state["file_id"] or message != state["message"]:
         raise _RefusedError(changed)
-    words, jid, file = _question(file_id, recipient, message, state["asked"])
-    if (_digest(words), jid, file.sha256, file.name) != (state["words"], state["jid"], state["sha256"], state["name"]):
+    words, jid, people, file = _question(file_id, recipient, message, state["asked"])
+    asked_about = tuple(state[key] for key in ("words", "jid", "people", "sha256", "name"))
+    if (_digest(words), jid, people, file.sha256, file.name) != asked_about:
         raise _RefusedError(changed)
 
     claimed = uploads.claim_send_file(tickets, files, file_id)
