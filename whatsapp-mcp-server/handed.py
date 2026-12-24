@@ -1,0 +1,341 @@
+"""Send a file that another app handed over, only after the person says yes in the chat.
+
+The file waits under uploads.py's rules. The tool is called twice: the first call
+answers with the question, the second brings the person's answer. The library seals
+the state between the two, but it lets an answered state be used again, so which
+questions are open is recorded here.
+"""
+
+import hashlib
+import json
+import os
+import secrets
+import threading
+import time
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import mcp_types as types
+import requests
+from mcp.server.mcpserver import Context
+
+import uploads
+import whatsapp
+
+# The first version of the protocol in which a tool can ask the person.
+_ASKING_PROTOCOL = "2026-07-28"
+_ANSWER_SECONDS = 5 * 60
+# What must be left of a file's waiting time, so that a yes in its last moments does not find it gone.
+_MARGIN_SECONDS = 2 * 60
+_MOST_CHARACTERS = 4000
+
+_SOURCES = {"whatsapp": "WhatsApp", "archive": "Archive", "budget": "Budget", "icloud": "the iCloud app"}
+_PLACES = {"mail": "Mail", "drive": "iCloud Drive", "messages": "iMessage"}
+_KINDS = {
+    "image/jpeg": "JPEG picture",
+    "image/png": "PNG picture",
+    "application/pdf": "PDF",
+    "audio/ogg": "Ogg Opus audio",
+    "video/mp4": "video",
+    "video/quicktime": "video",
+    uploads.CONTENT_TYPES[".docx"]: "Word document",
+    uploads.CONTENT_TYPES[".xlsx"]: "Excel spreadsheet",
+    uploads.CONTENT_TYPES[".pptx"]: "PowerPoint presentation",
+    "text/plain": "text file",
+    "text/csv": "CSV table",
+}
+# Every single quotation mark, and what looks like one, so that nothing quoted can close its quotes.
+_PLAIN_QUOTES = str.maketrans(dict.fromkeys("‘’‚‛ʻʼʹˈ❛❜＇′‵´`ꞌ‹›", "'"))
+
+_NOT_WAITING = {
+    uploads.SendState.UNKNOWN: (
+        "No file waits under that file_id: it was sent, refused or deleted, or the id is wrong. To send it, get a "
+        "new link with create_handed_file_link and copy the file to it again."
+    ),
+    uploads.SendState.NOT_ARRIVED: (
+        "The file has not arrived yet. Copy it to its link first, with the copy tool of the app that has it, "
+        "then call this again."
+    ),
+    uploads.SendState.EXPIRED: (
+        "That file waited too long. Get a new link with create_handed_file_link and copy the file to it again."
+    ),
+}
+_UNCLEAR = (
+    "It may have been sent. Look in the chat first, with list_messages, and do not send it again: tell the person "
+    "what you find."
+)
+
+# The questions that are out, each id with its end. A restart forgets them all.
+_open: dict[str, float] = {}
+_lock = threading.Lock()
+
+
+class _RefusedError(Exception):
+    pass
+
+
+def is_waiting(media_path: str) -> bool:
+    """Whether a path leads into the folder of the files that wait for a yes."""
+    folder = os.getenv("WHATSAPP_SEND_FILES")
+    if not folder or not media_path:
+        return False
+    try:
+        resolved = Path(media_path).resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False  # no send can open it either
+    for path in (resolved, *resolved.parents):
+        try:
+            if os.path.samefile(path, folder):
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
+def send(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, Any] | types.InputRequiredResult:
+    """Ask about one send, or act on the answer. Blocks, so it belongs off the event loop."""
+    try:
+        if not _can_ask(ctx):
+            raise _RefusedError(
+                "This Claude app cannot show the question that the person must answer, so nothing was sent. "
+                "Say so to the person; a handed-over file cannot be sent from here."
+            )
+        message = _without_hidden(message)
+        if ctx.request_state is None:
+            if ctx.input_responses:
+                raise _RefusedError("An answer came without its question, so nothing was sent. Call this again to ask.")
+            return _ask(file_id, recipient, message)
+        return _act(ctx, file_id, recipient, message)
+    except (_RefusedError, whatsapp.HandoverError) as exc:
+        return {"success": False, "status": "not_sent", "message": str(exc)}
+
+
+def _can_ask(ctx: Context) -> bool:
+    if (ctx.protocol_version or "") < _ASKING_PROTOCOL:
+        return False
+    elicitation = ctx.client_capabilities.elicitation if ctx.client_capabilities else None
+    # A capability that names no mode means a form.
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def _without_hidden(message: str) -> str:
+    """The message without characters the person could not see and so could not agree to."""
+    return "".join(
+        c
+        for c in message
+        # The joiner holds emoji together. The upper variation selectors are unseen and can spell out anything.
+        if (c in "\n\t\u200d" or unicodedata.category(c)[0] != "C") and not "\U000e0100" <= c <= "\U000e01ef"
+    )
+
+
+def _shown(text: str) -> str:
+    """Text from outside on one line, without what disguises it."""
+    text = "".join(c for c in text if c.isspace() or c == "\u200d" or unicodedata.category(c)[0] != "C")
+    return " ".join(text.split()).translate(_PLAIN_QUOTES)
+
+
+def _files() -> tuple[Path, Path]:
+    return Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), Path(os.environ["WHATSAPP_SEND_FILES"])
+
+
+def _waiting_file(file_id: str) -> uploads.SendFile:
+    state, found = uploads.read_send_file(*_files(), file_id)
+    if state is not uploads.SendState.HERE:
+        raise _RefusedError(f"Nothing was sent. {_NOT_WAITING[state]}")
+    return found
+
+
+def _to(recipient: str) -> tuple[str, str]:
+    """The exact JID to send to, and how the question names it."""
+    found = whatsapp.resolve_recipient(recipient)
+    unchecked = (
+        "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
+    )
+    try:
+        response = requests.post(
+            f"{whatsapp.WHATSAPP_API_BASE_URL}/recipient",
+            json={"jid": found.jid},
+            headers=whatsapp._bridge_headers(),
+            timeout=(5, 30),
+        )
+        info = response.json()
+        if response.status_code != 200 or info["success"] is not True:
+            raise _RefusedError(unchecked)
+        if found.is_group:
+            name, people = _shown(info.get("name") or found.name), info["participants"]
+            if not isinstance(people, int) or people < 1:
+                raise _RefusedError(unchecked)
+            # WhatsApp's list of a group's participants holds the person too.
+            return found.jid, f"the group ‘{name}’, {people} {'person' if people == 1 else 'people'},"
+        if not info.get("phone_jid") or info.get("on_whatsapp") is not True:
+            raise _RefusedError(
+                f"{found.number} is not on WhatsApp, so nothing was sent. Check the number with the person."
+            )
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        raise _RefusedError(unchecked) from None
+    if found.name:
+        return found.jid, f"‘{_shown(found.name)}’, {found.number},"
+    return found.jid, f"{found.number} (not in your contacts),"
+
+
+def _source(file: uploads.SendFile, asked: float) -> str:
+    app = _PLACES.get(file.place) or _SOURCES[file.origin]
+    if file.since is None:
+        return f"from {app}, date not known"
+    age = asked - file.since
+    if age >= 24 * 60 * 60:
+        day = datetime.fromtimestamp(file.since)
+        return f"in {app} since {day.day} {day:%B %Y}"
+    count, unit = (int(age // 3600), "hour") if age >= 3600 else (max(1, int(age // 60)), "minute")
+    return f"in {app} since {count} {unit}{'' if count == 1 else 's'} ago"
+
+
+def _size(size: int) -> str:
+    if size >= 1 << 20:
+        return f"{size / (1 << 20):.1f} MB"
+    return f"{max(1, round(size / 1024))} KB"
+
+
+def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple[str, str, uploads.SendFile]:
+    """The words of the question, with the exact JID and the file they speak of."""
+    file = _waiting_file(file_id)
+    jid, who = _to(recipient)
+    said = f"Message: ‘{_shown(message)}’" if message else "No message."
+    words = (
+        f"WhatsApp: Send to {who} on WhatsApp the file ‘{_shown(file.name)}’ "
+        f"({_KINDS[file.content_type]}, {_size(file.size)}, {_source(file, asked)})? Submit sends it. {said}"
+    )
+    if len(words) > _MOST_CHARACTERS:
+        raise _RefusedError(
+            "The message is too long to be shown whole in the question, so nothing was sent. Shorten it, or send "
+            "the text on its own with send_message."
+        )
+    return words, jid, file
+
+
+def _digest(words: str) -> str:
+    return hashlib.sha256(words.encode()).hexdigest()
+
+
+def _ask(file_id: str, recipient: str, message: str) -> types.InputRequiredResult:
+    asked = time.time()
+    words, jid, file = _question(file_id, recipient, message, asked)
+    end = min(asked + _ANSWER_SECONDS, file.expires - _MARGIN_SECONDS)
+    if end <= asked:
+        raise _RefusedError(
+            "That file has too little of its waiting time left to be asked about, so nothing was sent. Get a new "
+            "link with create_handed_file_link and copy the file to it again."
+        )
+    state = {
+        "id": secrets.token_hex(16),
+        "words": _digest(words),
+        "file_id": file_id,
+        "sha256": file.sha256,
+        "name": file.name,
+        "jid": jid,
+        "message": message,
+        "asked": asked,
+        "end": end,
+    }
+    with _lock:
+        for old in [i for i, over in _open.items() if over < asked]:
+            del _open[old]
+        _open[state["id"]] = end
+    return types.InputRequiredResult(
+        input_requests={
+            "send": types.ElicitRequest(
+                params=types.ElicitRequestFormParams(
+                    message=words, requested_schema={"type": "object", "properties": {}}
+                )
+            )
+        },
+        request_state=json.dumps(state),
+    )
+
+
+def _spend(request_state: str) -> dict[str, Any]:
+    """The state of an open question, which from now on is open no more."""
+    try:
+        state = json.loads(request_state)
+        with _lock:
+            del _open[state["id"]]
+    except (ValueError, KeyError, TypeError):
+        raise _RefusedError(
+            "That question is not open any more: it was answered already, or the server started again. Nothing was "
+            "sent now. Look in the chat with list_messages before asking again."
+        ) from None
+    return state
+
+
+def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, Any]:
+    state = _spend(ctx.request_state)
+    tickets, files = _files()
+    answer = (ctx.input_responses or {}).get("send")
+    if not isinstance(answer, types.ElicitResult) or answer.action != "accept":
+        uploads.finish_send_file(tickets, state["file_id"])
+        raise _RefusedError(
+            "The person did not say yes, so nothing was sent. The waiting copy is deleted. Do not try again unless "
+            "they tell you to."
+        )
+    if time.time() >= state["end"]:
+        raise _RefusedError("The answer came too late, so nothing was sent. Call this again to ask anew.")
+    changed = "What would be sent is no longer what the question showed, so nothing was sent. Call this again to ask."
+    if file_id != state["file_id"] or message != state["message"]:
+        raise _RefusedError(changed)
+    words, jid, file = _question(file_id, recipient, message, state["asked"])
+    if (_digest(words), jid, file.sha256, file.name) != (state["words"], state["jid"], state["sha256"], state["name"]):
+        raise _RefusedError(changed)
+
+    claimed = uploads.claim_send_file(tickets, files, file_id)
+    if claimed is None:
+        raise _RefusedError("That file is being sent or is gone already, so nothing was sent now. Look in the chat.")
+    try:
+        if claimed.sha256 != state["sha256"]:
+            raise _RefusedError(changed)
+        return _post(jid, claimed, message)
+    finally:
+        uploads.finish_send_file(tickets, file_id)
+
+
+def _post(jid: str, file: uploads.SendFile, message: str) -> dict[str, Any]:
+    """Send once. Only the bridge's own word, or never having reached it, makes it anything but unclear."""
+    unclear = {"success": False, "status": "unclear", "message": _UNCLEAR}
+    payload = {
+        "recipient": jid,
+        "path": str(file.path),
+        "file_name": file.name,
+        "caption": message,
+        "sha256": file.sha256,
+    }
+    try:
+        response = requests.post(
+            f"{whatsapp.WHATSAPP_API_BASE_URL}/send-handed",
+            json=payload,
+            headers=whatsapp._bridge_headers(),
+            timeout=(5, 600),
+        )
+        answer = response.json()
+        status = answer["status"]
+    except requests.RequestException as exc:
+        if not whatsapp._never_reached(exc):
+            return unclear
+        status, answer = "not_sent", {"message": "Nothing was sent: the bridge could not be reached"}
+    except (ValueError, KeyError, TypeError):
+        return unclear
+    if status == "sent":
+        return {
+            "success": True,
+            "status": "sent",
+            "message": "The file was sent. The waiting copy is deleted.",
+            "message_id": answer.get("message_id"),
+        }
+    if status != "not_sent":
+        return unclear
+    return {
+        "success": False,
+        "status": "not_sent",
+        "message": f"{answer.get('message')}. The waiting copy is deleted: to try again, get a new link and copy the "
+        "file to it again.",
+    }
