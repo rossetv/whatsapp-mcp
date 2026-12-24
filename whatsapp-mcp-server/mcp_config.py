@@ -1,5 +1,8 @@
 """Side-effect-free helpers for MCP server configuration env vars."""
 
+import re
+from urllib.parse import urlsplit
+
 # Accepted WHATSAPP_MCP_TRANSPORT values mapped to FastMCP transport names.
 # "http" is a friendly alias for the spec's current "streamable-http" transport.
 TRANSPORT_ALIASES = {
@@ -11,6 +14,8 @@ TRANSPORT_ALIASES = {
 }
 DEFAULT_MCP_HOST = "127.0.0.1"
 DEFAULT_MCP_PORT = 8000
+_LINK_PREFIX = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/drop#")
+_INSIDE_ADDRESS = re.compile(r"http://[A-Za-z0-9.-]+(:[0-9]{1,5})?/drop")
 
 
 def resolve_transport(value: str | None) -> str:
@@ -51,3 +56,29 @@ def resolve_port(value: str | None) -> int:
     if not 1 <= port <= 65535:
         raise ValueError(f"Invalid WHATSAPP_MCP_PORT={value!r}; must be between 1 and 65535") from None
     return port
+
+
+def resolve_handover(value: str | None) -> dict[str, str]:
+    """Parse WHATSAPP_HANDOVER into {link prefix: inside address}; unset gives {}.
+
+    The value is a comma-separated list of ``https://<public host>/drop#=http://<inside host>[:port]/drop``.
+    Raises ValueError for anything else.
+    """
+    if not (value or "").strip():
+        return {}
+    targets: dict[str, str] = {}
+    for entry in value.split(","):
+        prefix, _, address = entry.strip().partition("#=")
+        prefix += "#"
+        valid = _LINK_PREFIX.fullmatch(prefix) and _INSIDE_ADDRESS.fullmatch(address) and prefix not in targets
+        try:
+            valid = valid and urlsplit(prefix).port != 0 and urlsplit(address).port != 0
+        except ValueError:  # a port above 65535
+            valid = False
+        if not valid:
+            raise ValueError(
+                f"Invalid WHATSAPP_HANDOVER entry {entry.strip()!r}; it must be a comma-separated list of "
+                "https://<public host>/drop#=http://<inside host>:<port>/drop, each link prefix once"
+            )
+        targets[prefix] = address
+    return targets
