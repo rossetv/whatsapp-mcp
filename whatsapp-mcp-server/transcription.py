@@ -20,6 +20,8 @@ from urllib.parse import urlsplit
 
 import requests
 
+import audio
+
 # Marks text this module produced. Speech recognition gets words wrong, so a
 # transcript must never be mistaken for something a human typed — and the
 # marker is what lets a later run tell its own output from a real message.
@@ -148,6 +150,7 @@ def decode_command(source: Path, destination: Path) -> list[str]:
         "-v",
         "error",
         "-y",
+        *audio.input_limits(audio.AUDIO_FORMATS),
         "-i",
         str(source),
         "-ar",

@@ -6,6 +6,8 @@ rendering path has to stay honest about what it cannot do — silently returning
 nothing would look identical to "there is no media".
 """
 
+import base64
+import shutil
 import subprocess
 
 import pytest
@@ -96,3 +98,62 @@ def test_ffmpeg_failure_surfaces_its_reason(tmp_path, monkeypatch):
     with pytest.raises(media_preview.PreviewError) as excinfo:
         media_preview.render_preview(source)
     assert "Invalid data found" in str(excinfo.value)
+
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+
+
+def test_ffmpeg_reads_pictures_and_video_from_local_files_only(tmp_path):
+    command = media_preview.ffmpeg_command(tmp_path / "in.jpg", tmp_path / "out.jpg", 640)
+    before_input = command[: command.index("-i")]
+    assert before_input[before_input.index("-protocol_whitelist") + 1] == "file"
+    formats = before_input[before_input.index("-format_whitelist") + 1].split(",")
+    assert not {"image2", "hls", "concat", "dash"} & set(formats)
+
+
+def make(path, *options):
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=128x96:duration=0.2", *options, str(path)]
+    subprocess.run(command, check=True, stdin=subprocess.DEVNULL, timeout=30)
+    return path
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [
+        ("a.jpg", ["-frames:v", "1"]),
+        ("a.png", ["-frames:v", "1"]),
+        ("a.gif", []),
+        ("a.mp4", ["-c:v", "mpeg4"]),
+        ("a.3gp", ["-c:v", "h263"]),
+        ("a.mov", ["-c:v", "mpeg4"]),
+    ],
+)
+def test_what_whatsapp_sends_can_still_be_shown(tmp_path, name, options):
+    data, _ = media_preview.render_preview(make(tmp_path / name, *options), work_dir=tmp_path)
+    assert data.startswith(b"\xff\xd8\xff")
+
+
+@needs_ffmpeg
+def test_a_webp_picture_can_still_be_shown(tmp_path):
+    # A 1x1 WebP, written out here since not every ffmpeg can make one.
+    source = _write(tmp_path / "a.webp", base64.b64decode("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="))
+    data, _ = media_preview.render_preview(source, work_dir=tmp_path)
+    assert data.startswith(b"\xff\xd8\xff")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("list.m3u8", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n{other}\n#EXT-X-ENDLIST\n"),
+        ("list.mp4", "ffconcat version 1.0\nfile 'other/secret.mp4'\n"),
+    ],
+)
+def test_a_list_of_files_shows_no_other_file(tmp_path, name, content):
+    (tmp_path / "other").mkdir()
+    other = make(tmp_path / "other" / "secret.mp4", "-c:v", "mpeg4")
+    source = _write(tmp_path / name, content.format(other=other).encode())
+
+    with pytest.raises(media_preview.PreviewError):
+        media_preview.render_preview(source, work_dir=tmp_path)

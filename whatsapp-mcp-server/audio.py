@@ -4,8 +4,13 @@ import tempfile
 
 # A file send holds the only turn there is, so ffmpeg may not run for ever.
 CONVERT_SECONDS = 120
-# Formats that hold their own sound. A playlist or list format would read whatever other file it names.
-_INPUT_FORMATS = "aac,amr,flac,matroska,mov,mp3,ogg,wav"
+# Formats that hold their own sound.
+AUDIO_FORMATS = "aac,amr,flac,matroska,mov,mp3,ogg,wav"
+
+
+def input_limits(formats: str) -> list[str]:
+    """What goes before ffmpeg's -i: a playlist or list format would read whatever other file it names."""
+    return ["-protocol_whitelist", "file", "-format_whitelist", formats]
 
 
 def convert_to_opus_ogg(input_file, output_file=None, bitrate="32k", sample_rate=24000):
@@ -41,10 +46,7 @@ def convert_to_opus_ogg(input_file, output_file=None, bitrate="32k", sample_rate
     # Build the ffmpeg command
     cmd = [
         "ffmpeg",
-        "-protocol_whitelist",
-        "file",
-        "-format_whitelist",
-        _INPUT_FORMATS,
+        *input_limits(AUDIO_FORMATS),
         "-i",
         input_file,
         "-c:a",

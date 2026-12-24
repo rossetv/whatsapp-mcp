@@ -15,6 +15,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import audio
+
 # Voice notes are handled by transcription, not by rendering.
 AUDIO_SUFFIXES = frozenset({".ogg", ".opus", ".m4a", ".mp3", ".wav", ".aac", ".amr"})
 
@@ -22,6 +24,8 @@ DEFAULT_MAX_DIMENSION = 1024
 MIN_MAX_DIMENSION = 1
 MAX_MAX_DIMENSION = 2048
 FFMPEG_TIMEOUT_SECONDS = 60
+# Pictures and video. Not image2, which takes a "%d" in a sender's file name to mean other files.
+_INPUT_FORMATS = "jpeg_pipe,png_pipe,webp_pipe,webp,webp_anim,gif,bmp_pipe,tiff_pipe,mov,matroska,avi"
 
 
 class PreviewError(RuntimeError):
@@ -63,6 +67,16 @@ def scale_filter(max_dimension: int) -> str:
     return f"scale='min({max_dimension},iw)':'min({max_dimension},ih)':force_original_aspect_ratio=decrease"
 
 
+def _jpeg_reader(source: Path) -> list[str]:
+    """Name the reader of a JPEG: ffmpeg takes some, by their ending, for image2, which is not allowed."""
+    try:
+        with open(source, "rb") as file:
+            head = file.read(3)
+    except OSError:
+        return []
+    return ["-f", "jpeg_pipe"] if head == b"\xff\xd8\xff" else []
+
+
 def ffmpeg_command(source: Path, destination: Path, max_dimension: int) -> list[str]:
     """Build the render command.
 
@@ -74,6 +88,8 @@ def ffmpeg_command(source: Path, destination: Path, max_dimension: int) -> list[
         "-v",
         "error",
         "-y",
+        *audio.input_limits(_INPUT_FORMATS),
+        *_jpeg_reader(source),
         "-i",
         str(source),
         "-frames:v",
