@@ -61,11 +61,12 @@ def fake_download(monkeypatch, store_folder, content=PDF, name="file_M1"):
 
     def download(message_id, chat_jid):
         path.parent.mkdir(exist_ok=True)
-        if not path.exists():
+        written = not path.exists()
+        if written:
             path.write_bytes(content)
-        return str(path)
+        return str(path), written
 
-    monkeypatch.setattr(whatsapp, "download_media", download)
+    monkeypatch.setattr(whatsapp, "fetch_media", download)
     return path
 
 
@@ -131,6 +132,23 @@ def test_a_file_fetched_for_the_copy_is_deleted_again(store, monkeypatch):
     assert not path.exists()
 
 
+def test_a_file_that_something_else_saved_meanwhile_is_not_deleted(store, monkeypatch):
+    folder, messages, _ = store
+    add_message(messages, "audio")
+    path = folder / CHAT / "file_M1"
+
+    def download(*_):  # it appears while the bridge is asked, and the bridge says that it did not write it
+        path.parent.mkdir()
+        path.write_bytes(b"OggS")
+        return str(path), False
+
+    monkeypatch.setattr(whatsapp, "fetch_media", download)
+
+    whatsapp.delete_fetched_media(whatsapp.media_for_handover("M1", CHAT))
+
+    assert path.exists()
+
+
 def test_a_file_that_was_there_before_is_never_deleted(store, monkeypatch):
     folder, messages, _ = store
     add_message(messages, "image", "image_20250303_100000_M1.jpg")
@@ -177,7 +195,7 @@ def test_a_document_is_named_by_its_own_name_or_by_kind_and_date(store, monkeypa
 def test_a_message_without_a_file_is_refused_without_fetching(store, monkeypatch, kind):
     _, messages, _ = store
     add_message(messages, kind)
-    monkeypatch.setattr(whatsapp, "download_media", lambda *a: pytest.fail("fetched"))
+    monkeypatch.setattr(whatsapp, "fetch_media", lambda *a: pytest.fail("fetched"))
 
     with pytest.raises(whatsapp.HandoverError, match="no file"):
         whatsapp.media_for_handover("M1", CHAT)
@@ -186,7 +204,7 @@ def test_a_message_without_a_file_is_refused_without_fetching(store, monkeypatch
 def test_a_file_that_cannot_be_fetched_is_refused(store, monkeypatch):
     _, messages, _ = store
     add_message(messages, "video")
-    monkeypatch.setattr(whatsapp, "download_media", lambda *a: None)
+    monkeypatch.setattr(whatsapp, "fetch_media", lambda *a: (None, False))
 
     with pytest.raises(whatsapp.HandoverError, match="no longer keep"):
         whatsapp.media_for_handover("M1", CHAT)

@@ -3217,12 +3217,18 @@ func TestDownloadMediaCreatesOwnerOnlyMediaPath(t *testing.T) {
 	}
 	t.Cleanup(func() { downloadMediaData = originalDownload })
 
-	success, _, _, mediaPath, err := downloadMedia(nil, messageStore, messageID, chatJID)
+	written := false
+	success, _, _, mediaPath, err := downloadMediaWithin(0, &written, nil, messageStore, messageID, chatJID)
 	if err != nil {
 		t.Fatalf("downloadMedia() failed: %v", err)
 	}
 	if !success {
 		t.Fatal("downloadMedia() returned success=false")
+	}
+	// Only the request that saved the file may have it deleted again.
+	again := false
+	if _, _, _, _, err := downloadMediaWithin(0, &again, nil, messageStore, messageID, chatJID); err != nil || !written || again {
+		t.Fatalf("written = %v, then %v (%v)", written, again, err)
 	}
 
 	assertPermissionBits(t, filepath.Join("store", chatJID), 0o700)

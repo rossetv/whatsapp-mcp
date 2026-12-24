@@ -795,7 +795,14 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
         return stored
     async with _transcription_turn:
         try:
-            return await _off_loop(_transcribe_audio, message_id, chat_jid, force)
+            # Looked for again: the call ahead may have stored it, and then nothing is fetched.
+            if not force and (stored := await _off_loop(_stored_transcript, message_id, chat_jid)):
+                return stored
+            # WhatsApp expires media server-side after a few weeks, so the file has to be on disk. In the media
+            # turn: a copy to another app deletes what it saved, and must not do so between this look and its use.
+            async with _media_turn:
+                file_path = await _off_loop(whatsapp_download_media, message_id, chat_jid)
+            return await _off_loop(_transcribe_audio, message_id, chat_jid, file_path)
         except TimeoutError as exc:
             return {"success": False, "message": str(exc)}
 
@@ -805,13 +812,7 @@ def _stored_transcript(message_id: str, chat_jid: str) -> dict[str, Any] | None:
     return {"success": True, "message": "Transcript already stored", "transcript": existing} if existing else None
 
 
-def _transcribe_audio(message_id: str, chat_jid: str, force: bool) -> dict[str, Any]:
-    if not force and (stored := _stored_transcript(message_id, chat_jid)):
-        return stored
-
-    # WhatsApp expires media server-side after a few weeks, so the file has to
-    # be on disk. This is a no-op when the bridge already downloaded it.
-    file_path = whatsapp_download_media(message_id, chat_jid)
+def _transcribe_audio(message_id: str, chat_jid: str, file_path: str | None) -> dict[str, Any]:
     if not file_path:
         return {
             "success": False,

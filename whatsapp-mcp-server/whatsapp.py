@@ -1693,14 +1693,20 @@ def mark_messages_read(
 
 
 def download_media(message_id: str, chat_jid: str) -> str | None:
-    """Download media from a message and return the local file path.
+    """Download media from a message and return the local file path, or None. See fetch_media."""
+    return fetch_media(message_id, chat_jid)[0]
+
+
+def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
+    """Download media from a message.
 
     Args:
         message_id: The ID of the message containing the media
         chat_jid: The JID of the chat containing the message
 
     Returns:
-        The local file path if download was successful, None otherwise
+        The local file path if download was successful, None otherwise, and whether
+        the bridge saved the file for this request (an older bridge does not say)
 
     Raises:
         TimeoutError: when WhatsApp was too slow with a file that may still be there
@@ -1718,25 +1724,25 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
             if result.get("success", False):
                 path = result.get("path")
                 print("Media downloaded successfully")
-                return path
+                return path, result.get("written") is True
             else:
                 print("Download failed")
-                return None
+                return None, False
         else:
             print(f"Error: HTTP {response.status_code}")
-            return None
+            return None, False
 
     except requests.ReadTimeout as e:
         raise TimeoutError("WhatsApp did not deliver the file in time; try again later") from e
     except requests.RequestException as e:
         print(f"Request error: {str(e)}")
-        return None
+        return None, False
     except json.JSONDecodeError:
         print("Error parsing response")
-        return None
+        return None, False
     except Exception as e:
         print(f"Unexpected error: {type(e).__name__}")
-        return None
+        return None, False
 
 
 def preview_media(message_id: str, chat_jid: str, max_dimension: int) -> bytes:
@@ -1928,13 +1934,8 @@ def media_for_handover(message_id: str, chat_jid: str) -> Media:
 
     # Read before anything is fetched: nothing after the fetch may fail and leave the file behind.
     received = datetime.fromisoformat(timestamp) if timestamp else None
-    folder = Path(MESSAGES_DB_PATH).resolve().parent / chat_jid.replace(":", "_")
     try:
-        before = set(os.listdir(folder))
-    except FileNotFoundError:
-        before = set()
-    try:
-        path = download_media(message_id, chat_jid)
+        path, fetched = fetch_media(message_id, chat_jid)
     except TimeoutError as e:
         raise HandoverError(f"{e}. If that fails too, skip this file and report it.") from e
     if not path or not _in_media_folder(Path(path)) or not os.path.isfile(path):
@@ -1942,9 +1943,6 @@ def media_for_handover(message_id: str, chat_jid: str) -> Media:
             "The file could not be fetched: WhatsApp may no longer keep it, or the bridge is not running. "
             "Try once more; if that fails too, skip this file and report it."
         )
-    # Only a file seen to appear in the listed folder counts as fetched.
-    fetched = Path(path).resolve().parent == folder.resolve() and Path(path).name not in before
-
     # The bridge makes up a name for everything but a document that came with one.
     name = ""
     if kind == "document" and filename and not re.fullmatch(r"document_[0-9]{8}_[0-9]{6}(_.*)?", filename):

@@ -2394,6 +2394,8 @@ type DownloadMediaResponse struct {
 	Message  string `json:"message"`
 	Filename string `json:"filename,omitempty"`
 	Path     string `json:"path,omitempty"`
+	// Whether this request saved the file, so that the caller may delete it again.
+	Written bool `json:"written,omitempty"`
 }
 
 // Store additional media info in the database
@@ -2481,11 +2483,11 @@ const downloadAnswerTimeout = 2 * time.Minute
 
 // downloadMedia downloads media that a caller is waiting for.
 func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
-	return downloadMediaWithin(requestedDownloadTimeout, client, messageStore, messageID, chatJID)
+	return downloadMediaWithin(requestedDownloadTimeout, nil, client, messageStore, messageID, chatJID)
 }
 
 // Function to download media from a message
-func downloadMediaWithin(timeout time.Duration, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	// Query the database for the message including timestamp
 	var mediaType, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
@@ -2582,6 +2584,9 @@ func downloadMediaWithin(timeout time.Duration, client *whatsmeow.Client, messag
 	if err := writeOwnerOnlyFile(localPath, mediaData); err != nil {
 		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
 	}
+	if written != nil {
+		*written = true
+	}
 
 	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
 	return true, mediaType, filename, absPath, nil
@@ -2607,7 +2612,7 @@ var fetchMedia = func(ctx context.Context, client *whatsmeow.Client, downloader 
 // large file on a slow connection may take its time. It is a variable to let
 // message-handling tests verify whether a download blocks event processing.
 var downloadMediaForMessage = func(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
-	return downloadMediaWithin(0, client, messageStore, messageID, chatJID)
+	return downloadMediaWithin(0, nil, client, messageStore, messageID, chatJID)
 }
 
 // scheduleMediaDownload launches background caching work. Keeping the launch
@@ -2972,7 +2977,8 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 		fmt.Printf("📥 Download request: message_id=%s chat_jid=%s\n", req.MessageID, req.ChatJID)
 
 		// Download the media
-		success, mediaType, filename, path, err := downloadMedia(client, messageStore, req.MessageID, req.ChatJID)
+		written := false
+		success, mediaType, filename, path, err := downloadMediaWithin(requestedDownloadTimeout, &written, client, messageStore, req.MessageID, req.ChatJID)
 
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
@@ -3002,6 +3008,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			Message:  fmt.Sprintf("Successfully downloaded %s media", mediaType),
 			Filename: filename,
 			Path:     path,
+			Written:  written,
 		})
 	}))
 

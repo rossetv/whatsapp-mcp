@@ -577,7 +577,7 @@ def test_a_copied_file_is_deleted_again_whatever_the_other_app_said(store, monke
     def download(*_):
         fetched.parent.mkdir()
         fetched.write_bytes(b"%PDF-")
-        return str(fetched)
+        return str(fetched), True
 
     copied = []
 
@@ -585,7 +585,7 @@ def test_a_copied_file_is_deleted_again_whatever_the_other_app_said(store, monke
         copied.append((name, Path(path).read_bytes()))
         return handover.Outcome(result, f"it was {result}")
 
-    monkeypatch.setattr(whatsapp, "download_media", download)
+    monkeypatch.setattr(whatsapp, "fetch_media", download)
     monkeypatch.setattr(handover, "copy_file", copy)
 
     done = main.copy_media_to_app("M1", PERSON, link)
