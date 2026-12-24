@@ -112,11 +112,24 @@ def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: accepted, {len(JPEG)} bytes"]
 
 
-@pytest.mark.parametrize(("method", "path"), [("PUT", "/upload"), ("POST", "/drop/"), ("POST", "/anything")])
-def test_a_file_is_taken_at_one_path_only(server, method, path):
+@pytest.mark.parametrize("way", ["POST /drop/{}", "GET /drop/{}", "POST /drop/", "PUT /upload"])
+def test_any_other_path_is_answered_like_an_unknown_link(server, way):
     client, tickets, _ = server
     token, _ = uploads.create_ticket(tickets, "a.jpg")
-    assert client.request(method, path, content=JPEG, headers={"X-Upload-Token": token}).status_code == 404
+    unknown = drop(client, "A" * 43, JPEG)
+    since = client.log.read_text()
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(5)
+        connection.connect(client.socket_path)
+        head = f"{way.format(token)} HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
+        connection.sendall(head.encode())  # and nothing of the file
+        answer = b""
+        while received := connection.recv(1024):
+            answer += received
+    head, body = answer.split(b"\r\n\r\n")
+    assert head.startswith(b"HTTP/1.1 404") and b"application/json" in head and b"no-store" in head
+    assert body == unknown.content
+    assert logged(client, since) == []
     assert drop(client, token, JPEG).status_code == 201
 
 

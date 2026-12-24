@@ -50,6 +50,11 @@ def _refuse(status: int, reason: str) -> JSONResponse:
     return _Refusal({"error": reason}, status_code=status, headers={"Connection": "close"})
 
 
+def _unknown(*_) -> JSONResponse:
+    """The one answer for a wrong, used and expired token and a wrong path: it says nothing to who is guessing."""
+    return _refuse(404, "This upload link is not valid, was used, or has expired. Create a new one.")
+
+
 async def _receive(request: Request, partial: Path) -> tuple[bytes, int, str]:
     """Stream the body into a new file and return its first bytes, size and SHA-256."""
     head, size, digest = b"", 0, hashlib.sha256()
@@ -73,11 +78,9 @@ async def upload(request: Request) -> JSONResponse:
     tickets, files = request.app.state.tickets, request.app.state.files
     given = request.headers.getlist("x-upload-token")
     token = given[0] if len(given) == 1 else ""
-    # One answer for a wrong, used and expired token, so that it says nothing to who is guessing.
-    unknown = _refuse(404, "This upload link is not valid, was used, or has expired. Create a new one.")
     name = uploads.read_ticket(tickets, token)
     if name is None:
-        return unknown
+        return _unknown()
     folder = files / uploads.ticket_id(token)
     request.state.received = 0
 
@@ -97,7 +100,7 @@ async def upload(request: Request) -> JSONResponse:
     try:
         folder.mkdir(mode=0o700)
     except FileExistsError:
-        return unknown
+        return _unknown()
     except OSError:
         return refuse(*no_room)
     try:
@@ -186,7 +189,8 @@ def create_app(tickets: Path, files: Path) -> Starlette:
         yield
         sweeper.cancel()
 
-    app = Starlette(routes=[Route("/drop", admit, methods=["POST"])], lifespan=lifespan)
+    routes = [Route("/drop", admit, methods=["POST"])]
+    app = Starlette(routes=routes, exception_handlers={404: _unknown}, lifespan=lifespan)
     app.router.redirect_slashes = False
     app.state.tickets, app.state.files = tickets, files
     app.state.places = asyncio.Semaphore(64)
