@@ -124,8 +124,11 @@ class UploadError(ValueError):
     """An upload that is refused, with a reason worth showing."""
 
 
-def clean_name(filename: str) -> str:
-    """The name the recipient sees, without a path or characters that disguise it."""
+def clean_name(filename: str, handed: bool = False) -> str:
+    """The name the recipient sees, without a path or characters that disguise it.
+
+    A handed-over file keeps as much of its name as a disk takes.
+    """
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
     # Among what cannot be seen are the marks that make "gpj.exe" read as "exe.jpg".
     name = without_unseen(name.replace("\n", ""))
@@ -134,7 +137,9 @@ def clean_name(filename: str) -> str:
     if extension not in ALLOWED:
         kinds = ", ".join(sorted(e[1:] for e in ALLOWED))
         raise UploadError(f"The filename must end in one of: {kinds}. Convert other pictures to JPEG or PNG first.")
-    stem = stem.encode()[:MAX_STEM_BYTES].decode(errors="ignore").strip()
+    room = MAX_NAME_BYTES - len(extension) if handed else MAX_STEM_BYTES
+    # Cleaned again, as the cut may leave a joiner or selector with nothing to act on.
+    stem = without_unseen(stem.encode()[:room].decode(errors="ignore")).strip()
     return (stem or "file") + extension
 
 
@@ -279,7 +284,7 @@ def drop_details(giver: str, name: str | None, since: str | None, place: str | N
     if place is not None and (giver != "icloud" or place not in PLACES):
         raise UploadError(f"Leave X-Drop-Place out, or from icloud set it to one of: {', '.join(PLACES)}.")
     return {
-        "name": clean_name(decoded),
+        "name": clean_name(decoded, handed=True),
         "from": giver,
         "place": place,
         "since": None if since is None else _moment(since),
@@ -344,7 +349,7 @@ def _checked_record(folder: Path, end: float) -> SendFile:
     found = SendFile(path=folder / str(record["name"]), **record)  # TypeError for a field too many or too few
     if not (
         isinstance(found.name, str)
-        and found.name == clean_name(found.name)
+        and found.name == clean_name(found.name, handed=True)
         and found.content_type == CONTENT_TYPES[os.path.splitext(found.name)[1]]
         and found.origin in FROM_APPS
         and (found.place is None or (found.origin == "icloud" and found.place in PLACES))

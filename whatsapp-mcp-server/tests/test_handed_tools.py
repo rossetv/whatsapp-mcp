@@ -297,6 +297,16 @@ async def test_no_look_alike_of_a_quote_is_shown_as_it_is(server, dirs, bridge):
     assert bridge.sent[0]["file_name"] == f"f{look_alikes}.pdf"
 
 
+async def test_a_long_name_is_shown_and_sent_whole(server, dirs, bridge):
+    name = "\u044f" * 125 + ".pdf"
+    file_id = arrive(dirs, name=name)
+    async with client(server) as session:
+        arguments, words, state = await ask(session, file_id)
+        assert f"‘{name}’" in words
+        await answer(session, arguments, state)
+    assert bridge.sent[0]["file_name"] == name
+
+
 @pytest.mark.parametrize(
     "options",
     [{"mode": "legacy"}, {"elicitation_callback": None}],

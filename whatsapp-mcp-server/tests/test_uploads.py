@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 import httpx
@@ -585,3 +586,26 @@ def test_what_a_joiner_or_selector_changes_to_the_eye_stays_whole(seen):
 )
 def test_a_joiner_or_selector_that_only_hides_something_is_taken_out(given, seen):
     assert uploads.without_unseen(given) == seen
+
+
+LONG_NAME = (
+    "\u0414\u043e\u0433\u043e\u0432\u043e\u0440 \u0430\u0440\u0435\u043d\u0434\u044b " * 8
+    + "\u043f\u043e\u0434\u043f\u0438\u0441\u0430\u043d\u043d\u044b\u0439.pdf"
+)
+
+
+def test_a_handed_file_keeps_a_long_name_and_an_upload_link_does_not():
+    assert 200 < len(LONG_NAME.encode()) <= uploads.MAX_NAME_BYTES
+    assert uploads.drop_details("archive", urllib.parse.quote(LONG_NAME), None, None)["name"] == LONG_NAME
+    assert len(uploads.clean_name(LONG_NAME).encode()) <= uploads.MAX_STEM_BYTES + len(".pdf")
+
+
+@pytest.mark.parametrize(
+    "stem",
+    ["\u044f" * 200, "x" + "\U0001f468\u200d\U0001f469\u200d" * 40, "x" * 246 + "1\ufe0f\u20e3"],
+    ids=["letters", "joined emoji", "keycap"],
+)
+def test_a_name_cut_to_fit_stays_the_same_when_cleaned_again(stem):
+    name = uploads.clean_name(f"{stem}.pdf", handed=True)
+    assert name.endswith(".pdf") and len(name.encode()) <= uploads.MAX_NAME_BYTES
+    assert uploads.clean_name(name, handed=True) == name
