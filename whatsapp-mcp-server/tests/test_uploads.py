@@ -197,6 +197,8 @@ def test_an_expired_ticket_is_refused_like_an_unknown_one(server):
         ("empty.txt", b"", 415, "refused type, 0 bytes"),
         ("huge.txt", b"a" * (uploads.MAX_BYTES + 1), 413, "too large"),
     ],
+    # Without names of their own, the last one's is 32 MB long, and printing it hangs a GitHub runner.
+    ids=["program as jpg", "page as png", "program as txt", "page as pdf", "empty", "too large"],
 )
 def test_a_refused_file_leaves_nothing_and_spends_the_ticket(server, name, body, status, outcome):
     client, tickets, files = server
