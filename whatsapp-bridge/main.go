@@ -2382,6 +2382,7 @@ type MediaDownloader struct {
 	FileSHA256    []byte
 	FileEncSHA256 []byte
 	MediaType     whatsmeow.MediaType
+	Timeout       time.Duration // none if 0
 }
 
 // GetDirectPath implements the DownloadableMessage interface
@@ -2427,8 +2428,18 @@ func hasCompleteMediaInfo(url string, mediaKey, fileSHA256, fileEncSHA256 []byte
 	return url != "" && len(mediaKey) != 0 && len(fileSHA256) != 0 && len(fileEncSHA256) != 0 && fileLength != 0
 }
 
-// Function to download media from a message
+// requestedDownloadTimeout ends a download just before the MCP server stops waiting for it, after two minutes.
+var requestedDownloadTimeout = 110 * time.Second
+
+const downloadAnswerTimeout = 2 * time.Minute
+
+// downloadMedia downloads media that a caller is waiting for.
 func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+	return downloadMediaWithin(requestedDownloadTimeout, client, messageStore, messageID, chatJID)
+}
+
+// Function to download media from a message
+func downloadMediaWithin(timeout time.Duration, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	// Query the database for the message including timestamp
 	var mediaType, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
@@ -2511,12 +2522,13 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		FileSHA256:    fileSHA256,
 		FileEncSHA256: fileEncSHA256,
 		MediaType:     waMediaType,
+		Timeout:       timeout,
 	}
 
 	// Download the media using whatsmeow client
 	mediaData, err := downloadMediaData(client, downloader)
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to download media: %v", withoutURL(err))
+		return false, "", "", "", fmt.Errorf("failed to download media: %w", withoutURL(err))
 	}
 
 	// Save the downloaded media to file. Owner-only (0600), same reasoning
@@ -2531,12 +2543,26 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 
 // downloadMediaData lets media persistence tests avoid a network request.
 var downloadMediaData = func(client *whatsmeow.Client, downloader *MediaDownloader) ([]byte, error) {
-	return client.Download(context.Background(), downloader)
+	ctx := context.Background()
+	if downloader.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, downloader.Timeout)
+		defer cancel()
+	}
+	return fetchMedia(ctx, client, downloader)
 }
 
-// downloadMediaForMessage allows message-handling tests to verify whether a
-// download blocks event processing without changing production behavior.
-var downloadMediaForMessage = downloadMedia
+// fetchMedia lets timeout tests stand in for WhatsApp's media servers.
+var fetchMedia = func(ctx context.Context, client *whatsmeow.Client, downloader *MediaDownloader) ([]byte, error) {
+	return client.Download(ctx, downloader)
+}
+
+// downloadMediaForMessage downloads media as it arrives. Nobody waits for it, so a
+// large file on a slow connection may take its time. It is a variable to let
+// message-handling tests verify whether a download blocks event processing.
+var downloadMediaForMessage = func(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+	return downloadMediaWithin(0, client, messageStore, messageID, chatJID)
+}
 
 // scheduleMediaDownload launches background caching work. Keeping the launch
 // separate lets tests verify whether work was scheduled without timing sleeps.
@@ -2885,6 +2911,11 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			return
 		}
 
+		// A slow download answered after the server's WriteTimeout reads as failed, though it was saved.
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadAnswerTimeout)); err != nil {
+			fmt.Printf("Warning: could not extend the download deadline: %v\n", err)
+		}
+
 		// Log download request for debugging
 		fmt.Printf("📥 Download request: message_id=%s chat_jid=%s\n", req.MessageID, req.ChatJID)
 
@@ -2901,7 +2932,11 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 				errMsg = err.Error()
 			}
 
-			w.WriteHeader(http.StatusInternalServerError)
+			status := http.StatusInternalServerError
+			if errors.Is(err, context.DeadlineExceeded) {
+				status = http.StatusGatewayTimeout
+			}
+			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(DownloadMediaResponse{
 				Success: false,
 				Message: fmt.Sprintf("Failed to download media: %s", errMsg),
