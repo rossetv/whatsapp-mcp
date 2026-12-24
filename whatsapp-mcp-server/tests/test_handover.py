@@ -163,7 +163,11 @@ def test_no_clear_answer_after_the_file_went_out_is_unclear(app, file, reply):
 
     assert outcome.result == "unclear"
     assert server.connections == 1
-    assert "Look in that app" in outcome.message
+    assert (
+        "Do not copy it again now. Wait a minute, then look in that app. If the file is there, stop. If it is not, "
+        "try the same link once more; if that link is refused as used, the file probably arrived: get no new link. "
+        "If that is unclear too, or you cannot look, skip this file and report it."
+    ) in outcome.message
     assert CODE not in outcome.message
 
 
@@ -176,7 +180,7 @@ def test_a_5xx_with_words_after_the_file_went_out_is_unclear_and_quotes_them(app
     assert (outcome.result, outcome.status, outcome.wait) == ("unclear", 503, 9)
     assert server.body == b"the file's bytes"
     assert "not known whether" in outcome.message
-    assert "Look in that app" in outcome.message
+    assert "Wait 9 seconds, then look in that app" in outcome.message
     assert '"The app did not answer [code]"' in outcome.message
     assert "Not taken" not in outcome.message
     assert "ask that app for a new link" not in outcome.message

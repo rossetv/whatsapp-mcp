@@ -172,21 +172,21 @@ def _judge(response: HTTPResponse, code: str, sent: bool) -> Outcome:
 
 
 def _unclear(wait: int, status: int | None = None, reason: str = "") -> Outcome:
-    again = (
-        "try the same link once more. If that link is then refused, the file was probably taken: do not get a new "
-        "link, report it. If that is unclear too, skip this file and report it"
+    then = (
+        f"Wait {f'{wait} seconds' if wait > 0 else 'a minute'}, then look in that app. If the file is there, stop. "
+        "If it is not, try the same link once more; if that link is refused as used, the file probably arrived: get "
+        "no new link. If that is unclear too, or you cannot look, skip this file and report it"
     )
     if wait > _MAX_WAIT:
-        again = f"skip this file and report it, since that app asks to wait {wait} seconds"
-    elif wait > 0:
-        again = f"wait {wait} seconds, then {again}"
-    elif reason:
-        again = f"wait a minute, then {again}"
+        then = (
+            "Look in that app whether the file is there: if it is, do not send it again; if you cannot tell, do not "
+            "send it again and report it; if it is not, skip this file and report it, since that app asks to wait "
+            f"{wait} seconds"
+        )
     return Outcome(
         "unclear",
         "It is not known whether the file arrived: it went out but no clear answer came back, so it may have been "
-        "taken. Do not copy it again now. Look in that app whether the file is there: if it is, do not send it again; if you cannot tell, do not send it again and report it; "
-        f"if it is not, {again}.{_quoted(reason)}",
+        f"taken. Do not copy it again now. {then}.{_quoted(reason)}",
         status=status,
         wait=wait,
     )
