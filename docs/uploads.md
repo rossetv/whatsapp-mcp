@@ -2,7 +2,7 @@
 
 Claude on claude.ai, or on another machine, cannot put a file in your outbox. With uploads set up, it gets a link that works once.
 
-![Claude asks for a one-time link, uploads the file through your proxy, and sends it if it is unchanged](images/uploads.svg)
+<p align="center"><img src="images/uploads.svg" alt="Claude gets a link that works once, uploads chart.png through your proxy to the upload server, and the bridge sends it to Alice. A link used twice is refused, and a file that changed is not sent." width="830"></p>
 
 You need this only if you [serve over HTTP](configuration.md#serve-over-http). It takes JPEG, PNG, PDF, MP4, MOV, OGG (Opus), DOCX, XLSX, PPTX, TXT and CSV files of up to 32 MB.
 

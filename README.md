@@ -1,6 +1,6 @@
 # WhatsApp MCP
 
-![Alice's message is kept on your computer, Claude reads it when you ask, and answers for you](docs/images/overview.svg)
+<p align="center"><img src="docs/images/overview.svg" alt="Alice asks on WhatsApp about dinner on Friday at 7. The bridge keeps the message in messages.db on your computer. You ask Claude what Alice wanted, tell it to say yes, allow the message, and it goes to Alice." width="830"></p>
 
 Lets Claude, Cursor or any other MCP client read, search and send your WhatsApp messages. Your chats stay in a file on your computer, and the AI sees only the messages it asks for.
 
