@@ -676,7 +676,7 @@ def register_upload_tool(server: MCPServer) -> None:
 
 @mcp.tool()
 async def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> dict[str, Any]:
-    """Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.
+    """Send an audio file (AAC, AMR, FLAC, M4A, Matroska, MP3, Ogg or WAV) as a WhatsApp voice message. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.
 
     If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
     the send has ended: if it is not there, ask the user before sending it again.

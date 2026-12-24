@@ -34,7 +34,7 @@ Reading never marks anything as read. WhatsApp deletes old attachments from its 
 |---|---|
 | `send_message` | Sends text, as a reply or with @mentions if you like |
 | `send_file` | Sends a picture, video or document of up to 64 MB, with a caption |
-| `send_audio_message` | Sends a voice message; FFmpeg converts it if needed |
+| `send_audio_message` | Sends a voice message from AAC, AMR, FLAC, M4A, Matroska, MP3, Ogg or WAV; FFmpeg converts what is not Ogg |
 | `send_reaction` | Adds or removes an emoji reaction |
 | `mark_messages_read` | Marks messages as read, which the sender can see |
 | `create_upload_link` | Takes a file from another machine; there only with [uploads](uploads.md) set up |
@@ -61,7 +61,7 @@ A file goes from one of your apps to another without passing through the AI, whi
 
 - A name is shown only if it is in your own contacts; otherwise the number, marked "not in your contacts".
 - A group reads like "the group ‘Family’, 12 people, 3 of them not in your contacts", or "all in your contacts".
-- Characters you could not see are removed from names and from the message before they are shown and sent.
+- Characters you could not see are removed from names and from the message before they are shown and sent. Spare spaces and blank lines are taken out of the message too.
 - A yes counts once, for that file, recipient, message and, in a group, those people. If any of them changed, nothing is sent and you are asked again.
 - A no, or closing the question, sends nothing and deletes the waiting file. No answer sends nothing either.
 - A client that cannot show the question sends nothing. It needs MCP protocol `2026-07-28` or later, with form elicitation, so a run with nobody there cannot send.
