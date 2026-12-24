@@ -47,7 +47,13 @@ _KINDS = {
     "text/csv": "CSV table",
 }
 # Every single quotation mark, and what looks like one, so that nothing quoted can close its quotes.
-_PLAIN_QUOTES = str.maketrans(dict.fromkeys("‘’‚‛ʻʼʹˈ❛❜＇′‵´`ꞌ‹›", "'"))
+_PLAIN_QUOTES = str.maketrans(
+    dict.fromkeys(
+        "‘’‚‛ʻʼʹˈ❛❜＇′‵´`ꞌ‹›"
+        "\u02bd\u02be\u02bf\u02ca\u02cb\u0384\u055a\u055b\u055d\u05f3\u07f4\u07f5\u1fbd\u1fbf\u1ffe\u275f\ua78b\uff40",
+        "'",
+    )
+)
 
 _NOT_WAITING = {
     uploads.SendState.UNKNOWN: (

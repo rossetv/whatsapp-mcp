@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,7 +143,7 @@ def arrive(dirs, name="Boiler warranty 2024.pdf", content=PDF, since="2025-03-03
     folder.mkdir()
     final = folder / name
     final.write_bytes(content)
-    details = uploads.drop_details("archive", name.replace(" ", "%20"), since, None)
+    details = uploads.drop_details("archive", urllib.parse.quote(name), since, None)
     upload_server._record(final, details, len(content), hashlib.sha256(content).hexdigest(), expires)
     return file_id
 
@@ -279,6 +280,21 @@ async def test_the_length_limit_counts_utf_16_units(server, dirs, bridge):
     async with client(server) as session:
         done = await refused(session, {"file_id": file_id, "recipient": NUMBER, "message": "\U0001f600" * 2000})
     assert "too long" in done["message"] and waits(dirs, file_id)
+
+
+async def test_no_look_alike_of_a_quote_is_shown_as_it_is(server, dirs, bridge):
+    look_alikes = (
+        "\u02bd\u02be\u02bf\u02ca\u02cb\u0384\u055a\u055b\u055d\u05f3\u07f4\u07f5\u1fbd\u1fbf\u1ffe\u275f\ua78b\uff40"
+    )
+    bridge.group["name"] = f"g{look_alikes}"
+    file_id = arrive(dirs, name=f"f{look_alikes}.pdf")
+    async with client(server) as session:
+        arguments, words, state = await ask(session, file_id, GROUP, f"m{look_alikes}")
+        plain = "'" * len(look_alikes)
+        assert f"‘g{plain}’" in words and f"‘f{plain}.pdf’" in words and f"‘m{plain}’" in words
+        await answer(session, arguments, state)
+    assert bridge.sent[0]["caption"] == f"m{look_alikes}"
+    assert bridge.sent[0]["file_name"] == f"f{look_alikes}.pdf"
 
 
 @pytest.mark.parametrize(
