@@ -21,6 +21,7 @@ jobs:
   version-consistency:
     name: Version Consistency
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -34,6 +35,7 @@ jobs:
   python-lint:
     name: Python Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -56,6 +58,7 @@ jobs:
   python-test:
     name: Python Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -70,11 +73,12 @@ jobs:
           uv sync --locked --extra dev
       - name: Run tests
         working-directory: whatsapp-mcp-server
-        run: uv run --no-sync pytest -v
+        run: uv run --no-sync pytest -v -o faulthandler_timeout=60
 
   go-lint:
     name: Go Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -97,6 +101,7 @@ jobs:
   go-build:
     name: Go Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -113,6 +118,7 @@ jobs:
   go-test:
     name: Go Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
