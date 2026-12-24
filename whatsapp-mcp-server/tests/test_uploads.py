@@ -536,3 +536,24 @@ def test_a_socket_setting_that_names_no_sock_file_stops_the_start_and_deletes_no
 
 def test_a_used_ticket_cannot_outlive_the_mark_that_it_was_used():
     assert uploads.KEEP_SECONDS > uploads.TICKET_SECONDS + upload_server.RECEIVE_SECONDS
+
+
+UNSEEN = "\u00ad\u034f\u061c\u180e\u200b\u200c\u202e\u2060\u2066\ufe00\ufeff\ufff0\U0001d173\U000e0001\U000e0041\U000e007f\U000e0100\U000e01ef\U000e0fff"
+BLANKS = ["\u115f", "\u1160", "\u2800", "\u3164", "\uffa0", "\U00016fe4", "\U0001d159", "\t", "\u00a0", "\u3000"]
+
+
+def test_what_cannot_be_seen_is_taken_out_and_a_blank_is_a_plain_space():
+    assert uploads.without_unseen(f"a{UNSEEN}b") == "ab"
+    for blank in BLANKS:
+        assert uploads.without_unseen(f"a{blank}b\nc") == "a b\nc", f"U+{ord(blank):04X}"
+
+
+@pytest.mark.parametrize("joiner", ["\u200d", "\ufe0e", "\ufe0f"])
+def test_a_joiner_stays_only_once_and_after_what_is_seen(joiner):
+    assert uploads.without_unseen(f"a{joiner}b") == f"a{joiner}b"
+    assert uploads.without_unseen(f"{joiner}a {joiner}b{joiner}{joiner}\u200d\n{joiner}") == f"a b{joiner}\n"
+
+
+def test_a_handed_file_arrives_under_the_name_that_can_be_seen():
+    details = uploads.drop_details("archive", "in%E3%85%A4voice%F3%A0%84%80%E2%80%8D%E2%80%8D.pdf", None, None)
+    assert details["name"] == "in voice\u200d.pdf"

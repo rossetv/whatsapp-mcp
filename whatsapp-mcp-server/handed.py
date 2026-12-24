@@ -12,7 +12,6 @@ import os
 import secrets
 import threading
 import time
-import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -103,7 +102,8 @@ def send(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
                 "This Claude app cannot show the question that the person must answer, so nothing was sent. "
                 "Say so to the person; a handed-over file cannot be sent from here."
             )
-        message = _without_hidden(message)
+        # What the person could not see, they could not agree to: it is neither shown nor sent.
+        message = uploads.without_unseen(message)
         if ctx.request_state is None:
             if ctx.input_responses:
                 raise _RefusedError("An answer came without its question, so nothing was sent. Call this again to ask.")
@@ -121,20 +121,9 @@ def _can_ask(ctx: Context) -> bool:
     return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
 
 
-def _without_hidden(message: str) -> str:
-    """The message without characters the person could not see and so could not agree to."""
-    return "".join(
-        c
-        for c in message
-        # The joiner holds emoji together. The upper variation selectors are unseen and can spell out anything.
-        if (c in "\n\t\u200d" or unicodedata.category(c)[0] != "C") and not "\U000e0100" <= c <= "\U000e01ef"
-    )
-
-
 def _shown(text: str) -> str:
     """Text from outside on one line, without what disguises it."""
-    text = "".join(c for c in text if c.isspace() or c == "\u200d" or unicodedata.category(c)[0] != "C")
-    return " ".join(text.split()).translate(_PLAIN_QUOTES)
+    return " ".join(uploads.without_unseen(text).split()).translate(_PLAIN_QUOTES)
 
 
 def _files() -> tuple[Path, Path]:

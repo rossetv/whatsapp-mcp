@@ -257,13 +257,13 @@ async def test_a_name_the_other_side_chose_is_not_shown(server, dirs, store):
 async def test_text_from_outside_cannot_close_its_quotes_or_hide_characters(server, dirs, bridge):
     bridge.group["name"] = "Fam’, +15559998888, ‘x\u202e"
     file_id = arrive(dirs)
-    hidden = "\u200b\u202e\U000e0041\U000e0100"
+    hidden = "\u200b\u202e\U000e0041\U000e0100\ufe01"
     async with client(server) as session:
-        arguments, words, state = await ask(session, file_id, GROUP, f"one’\n‘two{hidden}")
+        arguments, words, state = await ask(session, file_id, GROUP, f"one’\n‘two{hidden}\u3164three")
         assert "the group ‘Fam', +15559998888, 'x’, 12 people" in words
-        assert words.endswith("Message: ‘one' 'two’")
+        assert words.endswith("Message: ‘one' 'two three’")
         await answer(session, arguments, state)
-    assert bridge.sent[0]["caption"] == "one’\n‘two"
+    assert bridge.sent[0]["caption"] == "one’\n‘two three"
 
 
 async def test_a_message_too_long_to_be_shown_whole_is_refused(server, dirs, bridge):

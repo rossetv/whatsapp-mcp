@@ -8,7 +8,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import unicodedata
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,6 +18,7 @@ import requests
 from urllib3.exceptions import NewConnectionError
 
 import audio
+import uploads
 from media_preview import PreviewError
 
 # Configuration via environment variables with sensible defaults
@@ -1790,8 +1790,8 @@ _PHONE = re.compile(r"[1-9][0-9]{6,14}")
 
 
 def _clean_text(text: str) -> str:
-    """One line without control characters or the marks that reorder what is read."""
-    return " ".join("".join(c for c in text if c.isspace() or unicodedata.category(c)[0] != "C").split())
+    """One line without what cannot be seen, such as the marks that reorder what is read."""
+    return " ".join(uploads.without_unseen(text).split())
 
 
 def _whatsmeow_rows(query: str, parameters: tuple) -> list[tuple]:

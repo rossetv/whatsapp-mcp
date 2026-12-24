@@ -65,6 +65,35 @@ CONTENT_TYPES = {
 }
 
 
+# What shows as nothing although it is not a space: fillers and empty glyphs.
+_BLANKS = "\u115f\u1160\u2800\u3164\uffa0\U00016fe4\U0001d159"
+# Unicode's default-ignorable code points, those of category C included or not.
+_IGNORABLE = re.compile(
+    "[\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff0-\ufff8"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
+# The joiner and the two that pick how an emoji looks.
+_JOINERS = "\u200d\ufe0e\ufe0f"
+
+
+def without_unseen(text: str) -> str:
+    """Text without what a person cannot see. Every space but the line break becomes a plain one."""
+    kept: list[str] = []
+    for c in text:
+        if c in _JOINERS:
+            # One is part of what it follows; more of them, or one after nothing, only hides something.
+            if not kept or kept[-1] in _JOINERS or kept[-1].isspace():
+                continue
+        elif c == "\n":
+            pass
+        elif c == "\t" or c in _BLANKS or (c.isspace() and unicodedata.category(c) != "Cc"):
+            c = " "
+        elif unicodedata.category(c)[0] == "C" or _IGNORABLE.match(c):
+            continue
+        kept.append(c)
+    return "".join(kept)
+
+
 class UploadError(ValueError):
     """An upload that is refused, with a reason worth showing."""
 
@@ -72,8 +101,8 @@ class UploadError(ValueError):
 def clean_name(filename: str) -> str:
     """The name the recipient sees, without a path or characters that disguise it."""
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    # Category C holds control characters and the marks that make "gpj.exe" read as "exe.jpg".
-    name = "".join(c for c in name if unicodedata.category(c)[0] != "C")
+    # Among what cannot be seen are the marks that make "gpj.exe" read as "exe.jpg".
+    name = without_unseen(name.replace("\n", ""))
     stem, extension = os.path.splitext(" ".join(name.split()).lstrip(". "))
     extension = extension.lower()
     if extension not in ALLOWED:

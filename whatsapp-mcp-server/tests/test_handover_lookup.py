@@ -192,3 +192,10 @@ def test_a_file_that_cannot_be_fetched_is_refused(store, monkeypatch):
         whatsapp.media_for_handover("M1", CHAT)
     with pytest.raises(whatsapp.HandoverError, match="no such message"):
         whatsapp.media_for_handover("M2", CHAT)
+
+
+def test_a_name_holds_nothing_that_cannot_be_seen(store):
+    _, _, contacts = store
+    add_contact(contacts, CHAT, full_name="Made\u3164Up\U000e0100\u200b Person")
+
+    assert whatsapp.contact_full_name(PHONE) == "Made Up Person"
