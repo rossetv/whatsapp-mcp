@@ -2754,12 +2754,12 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 
 		// Avoid logging req.Message verbatim — it's user content and may
 		// contain secrets the user pasted into a chat.
-		fmt.Printf("→ /api/send recipient=%q message_len=%d has_media=%v\n",
-			req.Recipient, len(req.Message), req.MediaPath != "")
+		fmt.Printf("→ /api/send message_len=%d has_media=%v\n", len(req.Message), req.MediaPath != "")
 
 		// Send the message
 		success, message, messageID := sendOutbound(client, messageStore, req.Recipient, req.Message, req.MediaPath, req.SHA256, req.QuotedMessageID, req.QuotedSenderJID, req.QuotedContent, req.Mentions, allowedMediaRoots)
-		fmt.Printf("← /api/send success=%v status=%q\n", success, message)
+		// Not the message: it names the recipient.
+		fmt.Printf("← /api/send success=%v\n", success)
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
 
