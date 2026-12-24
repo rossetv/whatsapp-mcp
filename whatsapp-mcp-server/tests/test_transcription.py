@@ -6,6 +6,7 @@ database write that failed silently left the text on disk but invisible to
 clients — which is indistinguishable from "this note was never transcribed".
 """
 
+import shutil
 import sqlite3
 import subprocess
 from unittest.mock import Mock
@@ -351,3 +352,57 @@ def test_http_ignores_ambient_credentials_and_proxies(tmp_path, monkeypatch):
 
     monkeypatch.setattr(transcription.requests.Session, "send", send)
     assert transcription.transcribe_http(audio, "parakeet") == "hello"
+
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+
+
+def test_ffmpeg_decodes_plain_formats_from_local_files_only(tmp_path):
+    command = transcription.decode_command(tmp_path / "in.ogg", tmp_path / "out.wav")
+    before_input = command[: command.index("-i")]
+    assert before_input[before_input.index("-protocol_whitelist") + 1] == "file"
+    formats = before_input[before_input.index("-format_whitelist") + 1].split(",")
+    assert set(formats) == {"aac", "amr", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
+
+
+def make_sound(path, *options):
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=0.2", *options, str(path)]
+    subprocess.run(command, check=True, stdin=subprocess.DEVNULL, timeout=30)
+    return path
+
+
+def decode(source, wav):
+    return subprocess.run(transcription.decode_command(source, wav), capture_output=True, timeout=30)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [
+        ("voice.ogg", ["-c:a", "libopus"]),
+        ("a.mp3", []),
+        ("a.m4a", ["-c:a", "aac"]),
+        ("v.mp4", ["-f", "lavfi", "-i", "testsrc=size=128x96:duration=0.2", "-c:v", "mpeg4", "-c:a", "aac"]),
+        ("v.3gp", ["-ar", "32000", "-c:a", "aac"]),
+    ],
+)
+def test_what_whatsapp_sends_can_still_be_decoded(tmp_path, name, options):
+    done = decode(make_sound(tmp_path / name, *options), tmp_path / "out.wav")
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "out.wav").read_bytes().startswith(b"RIFF")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("list.m3u8", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n{other}\n#EXT-X-ENDLIST\n"),
+        ("list.mp3", "ffconcat version 1.0\nfile 'other/secret.mp3'\n"),
+    ],
+)
+def test_a_list_of_files_is_not_decoded(tmp_path, name, content):
+    (tmp_path / "other").mkdir()
+    other = make_sound(tmp_path / "other" / "secret.mp3")
+    (tmp_path / name).write_text(content.format(other=other))
+
+    assert decode(tmp_path / name, tmp_path / "out.wav").returncode != 0

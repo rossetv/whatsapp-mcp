@@ -1567,8 +1567,8 @@ const maybeSent = "It may have been sent. Do not send it again. Look in list_mes
 
 func notSent(reason string) string { return reason + ". Nothing was sent." }
 
-func sendErrorMessage(err error) string {
-	reason := fmt.Sprintf("Error sending message: %v", err)
+// sendErrorStatus says whether a failed SendMessage is known to have left nothing behind.
+func sendErrorStatus(err error) string {
 	// The server's refusal, and what whatsmeow gives up on before it writes the message.
 	for _, unsent := range []error{
 		whatsmeow.ErrServerReturnedError,
@@ -1578,11 +1578,41 @@ func sendErrorMessage(err error) string {
 		whatsmeow.ErrUnknownServer,
 	} {
 		if errors.Is(err, unsent) {
-			return notSent(reason)
+			return statusNotSent
 		}
+	}
+	return statusUnclear
+}
+
+func sendErrorMessage(err error) string {
+	reason := fmt.Sprintf("Error sending message: %v", err)
+	if sendErrorStatus(err) == statusNotSent {
+		return notSent(reason)
 	}
 	return reason + ". " + maybeSent
 }
+
+// outboundFile is a file read and checked, under the name its recipient sees.
+type outboundFile struct {
+	name       string
+	data       []byte
+	asDocument bool
+}
+
+func (f *outboundFile) kind() (whatsmeow.MediaType, string, string) {
+	mediaType, mimeType, category := classifyMediaPath(f.name)
+	if f.asDocument {
+		return whatsmeow.MediaDocument, mimeType, "document"
+	}
+	return mediaType, mimeType, category
+}
+
+// What became of a send.
+const (
+	statusSent    = "sent"
+	statusNotSent = "not_sent"
+	statusUnclear = "unclear"
+)
 
 // Function to send a WhatsApp message
 func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, wantSHA256 string, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string, mediaRoots []string) (bool, string, string) {
@@ -1591,8 +1621,23 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		return false, notSent("An audio file cannot carry a caption: send the text on its own"), ""
 	}
 
+	var file *outboundFile
+	if mediaPath != "" {
+		data, refusal := readOutboundMedia(mediaPath, mediaRoots, wantSHA256)
+		if refusal != "" {
+			return false, refusal, ""
+		}
+		file = &outboundFile{name: mediaPath, data: data}
+	}
+
+	status, answer, id := deliver(client, messageStore, recipient, message, file, quotedMsgID, quotedSenderJID, quotedContent, mentions)
+	return status == statusSent, answer, id
+}
+
+// deliver uploads the file, if there is one, and sends the message.
+func deliver(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, file *outboundFile, quotedMsgID string, quotedSenderJID string, quotedContent string, mentions []string) (string, string, string) {
 	if !client.IsConnected() {
-		return false, notSent("Not connected to WhatsApp"), ""
+		return statusNotSent, notSent("Not connected to WhatsApp"), ""
 	}
 
 	prepareCtx, cancelPrepare := context.WithTimeout(context.Background(), sendPrepareTimeout)
@@ -1606,7 +1651,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	if strings.Contains(recipient, "@") {
 		settingsLookupJID, err = types.ParseJID(recipient)
 		if err != nil {
-			return false, notSent(fmt.Sprintf("Error parsing JID: %v", err)), ""
+			return statusNotSent, notSent(fmt.Sprintf("Error parsing JID: %v", err)), ""
 		}
 	} else {
 		settingsLookupJID = types.JID{
@@ -1623,7 +1668,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 
 	recipientJID, err := resolveRecipientJID(prepareCtx, client, recipient)
 	if err != nil {
-		return false, notSent(err.Error()), ""
+		return statusNotSent, notSent(err.Error()), ""
 	}
 
 	msg := &waProto.Message{}
@@ -1633,19 +1678,13 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	var upload whatsmeow.UploadResponse
 
 	// Check if we have media to send
-	if mediaPath != "" {
-		// Read media file
-		mediaData, refusal := readOutboundMedia(mediaPath, mediaRoots, wantSHA256)
-		if refusal != "" {
-			return false, refusal, ""
-		}
-
-		mediaType, mimeType, _ := classifyMediaPath(mediaPath)
+	if file != nil {
+		mediaType, mimeType, _ := file.kind()
 
 		// Upload media to WhatsApp servers
-		upload, err = client.Upload(prepareCtx, mediaData, mediaType)
+		upload, err = client.Upload(prepareCtx, file.data, mediaType)
 		if err != nil {
-			return false, notSent(fmt.Sprintf("Error uploading media: %v", withoutURL(err))), ""
+			return statusNotSent, notSent(fmt.Sprintf("Error uploading media: %v", withoutURL(err))), ""
 		}
 
 		// Don't log the struct itself — UploadResponse carries the MediaKey
@@ -1683,12 +1722,12 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 
 			// Try to analyze the ogg file
 			if strings.Contains(mimeType, "ogg") {
-				analyzedSeconds, analyzedWaveform, err := analyzeOggOpus(mediaData)
+				analyzedSeconds, analyzedWaveform, err := analyzeOggOpus(file.data)
 				if err == nil {
 					seconds = analyzedSeconds
 					waveform = analyzedWaveform
 				} else {
-					return false, notSent(fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err)), ""
+					return statusNotSent, notSent(fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err)), ""
 				}
 			} else {
 				fmt.Printf("Not an Ogg Opus file: %s\n", mimeType)
@@ -1723,8 +1762,8 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 				// filename travels to the recipient, and on a backslash-separated
 				// Windows path the naive split leaks the whole absolute path.
 				// See media_path.go.
-				Title:         proto.String(outboundFileName(mediaPath)),
-				FileName:      proto.String(outboundFileName(mediaPath)),
+				Title:         proto.String(outboundFileName(file.name)),
+				FileName:      proto.String(outboundFileName(file.name)),
 				Caption:       proto.String(message),
 				Mimetype:      proto.String(mimeType),
 				URL:           &upload.URL,
@@ -1738,7 +1777,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			// Unreachable today (classifyMediaPath only returns the four
 			// types above), but fail loudly rather than send an empty proto
 			// while still persisting media metadata for it.
-			return false, notSent(fmt.Sprintf("Unsupported media type for %s", mediaPath)), ""
+			return statusNotSent, notSent("Unsupported media type"), ""
 		}
 	} else if quotedMsgID != "" || len(mentionedJIDs) > 0 {
 		// Quoted reply and/or mentions: use ExtendedTextMessage so we can
@@ -1779,7 +1818,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	// recipient would silently miss the disappearing-message settings row.
 	settings, err := messageStore.GetChatEphemeralSettings(resolveUserJID(client, settingsLookupJID, types.EmptyJID).String())
 	if err != nil && err != sql.ErrNoRows {
-		return false, notSent(fmt.Sprintf("Error loading chat settings: %v", err)), ""
+		return statusNotSent, notSent(fmt.Sprintf("Error loading chat settings: %v", err)), ""
 	}
 	if err == nil {
 		applyChatEphemeralSettings(msg, settings)
@@ -1791,7 +1830,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 	resp, err := client.SendMessage(sendCtx, recipientJID, msg)
 
 	if err != nil {
-		return false, sendErrorMessage(err), ""
+		return sendErrorStatus(err), sendErrorMessage(err), ""
 	}
 
 	// whatsmeow does not re-emit events.Message for messages this client
@@ -1811,7 +1850,14 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			timestamp = time.Now()
 		}
 
-		mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow(mediaPath, upload)
+		var name string
+		if file != nil {
+			name = file.name
+		}
+		mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := outboundMediaRow(name, upload)
+		if file != nil {
+			_, _, mediaType = file.kind() // the stored type picks the keys a later download uses
+		}
 
 		// Pass empty name so StoreChat preserves any existing resolved
 		// contact/group name; we don't have one available here and
@@ -1831,7 +1877,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		snapshotGroupSend(client, messageStore, resp.ID, recipientJID, waLog.Stdout("Receipts", "WARN", true))
 	}
 
-	return true, fmt.Sprintf("Message sent to %s", recipient), resp.ID
+	return statusSent, fmt.Sprintf("Message sent to %s", recipient), resp.ID
 }
 
 // Extract quoted message info from ContextInfo
@@ -2607,6 +2653,9 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 
 	// On-demand history sync endpoint (see history_ondemand.go)
 	registerHistoryEndpoint(mux, auth, client, messageStore)
+
+	// Files waiting for a yes, and what a recipient is (see send_handed.go)
+	registerHandedEndpoints(mux, auth, client, messageStore)
 
 	// Shrunk pictures (see preview.go)
 	registerPreviewEndpoint(mux, auth, client, messageStore)
@@ -3404,6 +3453,11 @@ func main() {
 		return
 	}
 	logger.Infof("Allowed media roots: %v", allowedMediaRoots)
+
+	if sendFilesDir, mrErr = resolveSendFiles(); mrErr != nil {
+		logger.Errorf("Failed to resolve WHATSAPP_SEND_FILES: %v", mrErr)
+		return
+	}
 
 	startRESTServer(client, messageStore, port, bridgeToken, allowedMediaRoots, connection)
 	connection.start()

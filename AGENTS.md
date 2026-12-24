@@ -19,12 +19,15 @@ Two components, one repo:
 whatsapp-mcp/
 ├── whatsapp-bridge/        # Go bridge — talks to WhatsApp Web via whatsmeow
 │   ├── main.go             # REST API + event loop
+│   ├── send_handed.go      # /api/send-handed and /api/recipient
 │   ├── webhook.go          # Outgoing webhook for incoming messages
 │   └── store/              # SQLite (whatsapp.db, messages.db) + media — gitignored
 ├── whatsapp-mcp-server/    # Python MCP server — exposes tools to AI clients
-│   ├── main.py             # FastMCP tool definitions
+│   ├── main.py             # Tool definitions (mcp 2.x, MCPServer)
 │   ├── whatsapp.py         # DB queries + bridge HTTP client
 │   ├── uploads.py          # One-time upload tickets, accepted file types
+│   ├── handover.py         # Copies a file to another app by its one-time link
+│   ├── handed.py           # Asks the person, then sends a file another app handed over
 │   ├── upload_server.py    # Receives uploads; internet-facing, runs apart, never imports the rest
 │   └── audio.py            # FFmpeg helpers
 └── .github/                # CI, release, security workflows
@@ -92,6 +95,10 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_UPLOAD_TICKETS` | unset | MCP server and upload server: folder for one-time tickets |
 | `WHATSAPP_UPLOAD_FILES` | unset | Upload server: folder for received files; must be in `WHATSAPP_MEDIA_ROOTS` at the same path. Used for nothing else (never the outbox): uploads are deleted after 25 minutes; on a mount of its own everything else in it too, elsewhere only entries named like uploads (64 hex digits) |
 | `WHATSAPP_UPLOAD_SOCKET` | unset | Upload server: unix socket to listen on, a file ending in `.sock` |
+| `WHATSAPP_HANDOVER` | unset (no `copy_media_to_app`) | MCP server: comma-separated `https://<host>/drop#=http://<inside>/drop` entries |
+| `WHATSAPP_SEND_FILES` | unset | MCP server, bridge, upload server: absolute folder of files waiting for a yes, never a media root |
+| `WHATSAPP_SEND_SOCKET` | unset | Upload server: second socket, for other apps only; set together with `WHATSAPP_SEND_FILES` |
+| `TZ` | the system's | MCP server: time zone of the date in the `send_handed_file` question |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` (whatsmeow default) | Linked-device label shown in WhatsApp > Linked Devices. Applied at pair time only (`store.DeviceProps.Os`); re-pair to change |
 | `WHATSAPP_MCP_TRANSPORT` | `stdio` | MCP transport to serve clients: `stdio`, `http`, or `sse` |
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Bind address for the `http`/`sse` transports |
@@ -119,14 +126,17 @@ When adding a new env var: document it here, in `docs/configuration.md` (or the 
 4. **History sync** is controlled by the *primary* device (the phone). The bridge can request more at pair time (see the `--full-history-pair` flag) or for a single chat at runtime (`POST /api/history`, see `history_ondemand.go`), but the phone has the final word.
 5. **`messages.db` is the source of truth for the MCP server.** Don't make the MCP server dependent on the bridge being up for *read* operations. The server opens it read-only via `_connect_messages_db()` and raises `FileNotFoundError` if it is missing rather than letting `sqlite3.connect` create an empty one; keep new read paths on that helper.
 6. **Outgoing calls are not visible to linked devices.** Don't promise features that depend on them.
-7. **Never report a send that may have gone as failed**, or an agent sends it twice. Post to `/api/send` only through `_post_send` in `whatsapp.py`. The send tools run off the event loop; `send_file` and `send_audio_message` also one at a time.
+7. **Never report a send that may have gone as failed**, or an agent sends it twice. Post to `/api/send` only through `_post_send` in `whatsapp.py`, and to `/api/send-handed` only through `_post` in `handed.py`. The send tools run off the event loop; `send_file` and `send_audio_message` also one at a time.
 8. **Intel macOS dependency builds.** Patched `cryptography` is required even when Intel Mac wheels are unavailable. Source builds need Rust, OpenSSL, pkg-config, and Xcode Command Line Tools (see `docs/troubleshooting.md`); do not restore the old `<49` pin to avoid installing build tools.
+9. **A tool that asks the person** is registered with `server.tool()`, not `_tool()`, and returns `InputRequiredResult` (`mcp_types`). The library seals `request_state` but neither stops a replayed yes nor refuses a client that cannot ask: `handed.py` does both.
+10. **The library logs why a tool failed.** `main.py` filters that out, since it can hold names, numbers and paths; keep them out of anything else you log.
 
 ## Where to make changes
 
 | You want to… | Touch this file |
 |---|---|
 | Add or modify an MCP tool | `whatsapp-mcp-server/main.py` |
+| Change hand-over between apps | `whatsapp-mcp-server/handover.py`, `handed.py`, `whatsapp-bridge/send_handed.go` |
 | Change DB queries / data conversion | `whatsapp-mcp-server/whatsapp.py` |
 | Change bridge REST API or event handling | `whatsapp-bridge/main.go` |
 | Change webhook payload | `whatsapp-bridge/webhook.go` |

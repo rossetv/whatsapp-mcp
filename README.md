@@ -48,7 +48,7 @@ For Claude Desktop (`claude_desktop_config.json`) or Cursor (`~/.cursor/mcp.json
 >
 > *"Send report.pdf to the team group."*
 
-Files you send must be in `~/.local/share/whatsapp-mcp/outbox`. See [every tool](docs/tools.md).
+Files you send must be in `~/.local/share/whatsapp-mcp/outbox`, unless [another of your apps hands them over](docs/uploads.md#files-from-your-other-apps). See [every tool](docs/tools.md).
 
 > [!WARNING]
 > A message can hold instructions written to trick the AI into [leaking your chats](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/). Keep your client asking before it sends, and read what it is about to send.
@@ -66,7 +66,7 @@ Run `git pull`, then restart the bridge and your client. You stay linked, and yo
 | [Run on macOS](docs/macos.md) | Start at login, with alerts when it disconnects |
 | [History](docs/history.md) | Older messages, and calls |
 | [Your data](docs/data.md) | Where it is kept, and how to move it |
-| [Uploads](docs/uploads.md) | Send files from claude.ai or another machine |
+| [Uploads](docs/uploads.md) | Send files from claude.ai, another machine or another of your apps |
 | [Bridge API](docs/bridge-api.md) | REST endpoints and webhooks |
 | [Troubleshooting](docs/troubleshooting.md) | When something does not work |
 | [Contributing](CONTRIBUTING.md) | Changes we take, and how; see also the [roadmap](ROADMAP.md) |

@@ -167,6 +167,13 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("media_path is not a regular file: %q", resolved)
 	}
+	waiting, err := inSendFiles(resolved)
+	if err != nil {
+		return "", fmt.Errorf("check media_path against WHATSAPP_SEND_FILES: %w", err)
+	}
+	if waiting {
+		return "", errors.New("media_path is in the folder of files waiting for a yes")
+	}
 
 	for _, root := range allowedRoots {
 		if pathHasPrefix(resolved, root) {
@@ -198,24 +205,33 @@ func readMediaFile(resolved string, allowedRoots []string) ([]byte, error) {
 			return nil, err
 		}
 		defer func() { _ = dir.Close() }()
-		file, err := dir.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		var file *os.File
+		if sendFilesDir == "" {
+			file, err = dir.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		} else {
+			file, err = openOutsideSendFiles(dir, rel)
+		}
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = file.Close() }()
-		info, err := file.Stat()
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, errors.New("media file is not a regular file")
-		}
-		if info.Size() > maxMediaBytes {
-			return nil, errMediaTooLarge
-		}
-		return readWithinLimit(file)
+		return readOpened(file)
 	}
 	return nil, errors.New("media file is outside the configured media roots")
+}
+
+func readOpened(file *os.File) ([]byte, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("media file is not a regular file")
+	}
+	if info.Size() > maxMediaBytes {
+		return nil, errMediaTooLarge
+	}
+	return readWithinLimit(file)
 }
 
 // readWithinLimit reads one byte past the limit, so a file that grew is refused, not cut short.

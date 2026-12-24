@@ -6,7 +6,9 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +18,7 @@ import requests
 from urllib3.exceptions import NewConnectionError
 
 import audio
+import uploads
 from media_preview import PreviewError
 
 # Configuration via environment variables with sensible defaults
@@ -1714,13 +1717,13 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
             result = response.json()
             if result.get("success", False):
                 path = result.get("path")
-                print(f"Media downloaded successfully: {path}")
+                print("Media downloaded successfully")
                 return path
             else:
-                print(f"Download failed: {result.get('message', 'Unknown error')}")
+                print("Download failed")
                 return None
         else:
-            print(f"Error: HTTP {response.status_code} - {response.text}")
+            print(f"Error: HTTP {response.status_code}")
             return None
 
     except requests.ReadTimeout as e:
@@ -1729,10 +1732,10 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
         print(f"Request error: {str(e)}")
         return None
     except json.JSONDecodeError:
-        print(f"Error parsing response: {response.text}")
+        print("Error parsing response")
         return None
     except Exception as e:
-        print(f"Unexpected error: {str(e)}")
+        print(f"Unexpected error: {type(e).__name__}")
         return None
 
 
@@ -1759,3 +1762,249 @@ def preview_media(message_id: str, chat_jid: str, max_dimension: int) -> bytes:
     except (ValueError, KeyError, TypeError):
         reason = f"HTTP {response.status_code} - {response.text[:200]}"
     raise PreviewError(f"ffmpeg is not installed, and the bridge could not show this instead: {reason}")
+
+
+class HandoverError(ValueError):
+    """Why something cannot be handed over or sent to, in words worth showing."""
+
+
+@dataclass(frozen=True)
+class Recipient:
+    jid: str  # the exact JID: <number>@s.whatsapp.net or a group's @g.us
+    number: str | None  # "+<digits>", None for a group
+    name: str | None  # a person's name from the user's own contacts, or a group's name
+    is_group: bool = False
+
+
+@dataclass(frozen=True)
+class Media:
+    path: str
+    name: str
+    kind: str  # image, video, audio, document or sticker
+    fetched: bool  # whether this call fetched the file, so that it may be deleted again
+    received: datetime | None
+
+
+_MEDIA_KINDS = ("image", "video", "audio", "document", "sticker")
+_PHONE = re.compile(r"[1-9][0-9]{6,14}")
+
+
+def _clean_text(text: str) -> str:
+    """One line without what cannot be seen, such as the marks that reorder what is read."""
+    return " ".join(uploads.without_unseen(text).split())
+
+
+def _whatsmeow_rows(query: str, parameters: tuple) -> list[tuple]:
+    if not os.path.isfile(WHATSMEOW_DB_PATH):
+        return []
+    conn = sqlite3.connect(Path(WHATSMEOW_DB_PATH).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return conn.execute(query, parameters).fetchall()
+    finally:
+        conn.close()
+
+
+def _lid_map(column: str, other: str, value: str) -> str | None:
+    rows = _whatsmeow_rows(f"SELECT {other} FROM whatsmeow_lid_map WHERE {column} = ?", (value,))
+    return rows[0][0] if rows else None
+
+
+def contact_full_name(number: str) -> str | None:
+    """The name a phone number has in the user's own address book, or None.
+
+    Only full_name: push, first and business names can be chosen by the other side.
+    """
+    digits = number.lstrip("+")
+    try:
+        lid = _lid_map("pn", "lid", digits)
+        for jid in (f"{digits}@s.whatsapp.net", f"{lid}@lid"):
+            rows = _whatsmeow_rows("SELECT full_name FROM whatsmeow_contacts WHERE their_jid = ?", (jid,))
+            for (full_name,) in rows:
+                if full_name and (name := _clean_text(full_name)):
+                    return name
+    except sqlite3.Error as e:
+        print(f"Database error while reading a contact: {e}", file=sys.stderr)
+    return None
+
+
+def resolve_recipient(recipient: str) -> Recipient:
+    """One exact recipient for a phone number, a JID or a group JID. Raises HandoverError."""
+    text = recipient.strip()
+    user, at, server = text.partition("@")
+    try:
+        if at and server == "g.us":
+            return _group_recipient(text)
+        if at and server == "lid":
+            number = _lid_map("lid", "pn", user)
+            if not number:
+                raise HandoverError(
+                    f"No phone number is known for {text!r}. Nothing was sent. Ask the user for the number "
+                    "with its country code."
+                )
+        elif at and server == "s.whatsapp.net":
+            number = user
+        elif at:
+            raise HandoverError(
+                f"{text!r} cannot be sent to: only a person or a group can. Nothing was sent. "
+                "Give a phone number with its country code, or a group's JID."
+            )
+        else:
+            number = re.sub(r"[ ().-]", "", text)
+            if number.startswith("+"):
+                number = number[1:]
+            elif _PHONE.fullmatch(number) and (behind_lid := _lid_map("lid", "pn", number)):
+                if _is_known_number(number):
+                    raise HandoverError(
+                        f"{text!r} matches more than one: a phone number and another person's lid. Nothing was "
+                        "sent. Write the phone number with a + before it, or give the full JID."
+                    )
+                number = behind_lid
+        if not _PHONE.fullmatch(number):
+            raise HandoverError(
+                f"{text!r} is not a phone number with its country code, nor a JID. Nothing was sent. "
+                "Find the number with search_contacts, or ask the user."
+            )
+    except sqlite3.Error as e:
+        raise HandoverError(
+            "The WhatsApp database could not be read. Nothing was sent. Wait a minute and try once more."
+        ) from e
+    return Recipient(f"{number}@s.whatsapp.net", f"+{number}", contact_full_name(number))
+
+
+def _is_known_number(number: str) -> bool:
+    jid = f"{number}@s.whatsapp.net"
+    if _lid_map("pn", "lid", number) or _whatsmeow_rows(
+        "SELECT 1 FROM whatsmeow_contacts WHERE their_jid = ? LIMIT 1", (jid,)
+    ):
+        return True
+    conn = _connect_messages_db()
+    try:
+        return conn.execute("SELECT 1 FROM chats WHERE jid = ?", (jid,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def _group_recipient(jid: str) -> Recipient:
+    conn = _connect_messages_db()
+    try:
+        row = conn.execute("SELECT name FROM chats WHERE jid = ?", (jid,)).fetchone()
+    finally:
+        conn.close()
+    name = _clean_text(row[0]) if row and row[0] else None
+    if not name or _is_placeholder_chat_name(jid, name):
+        raise HandoverError(
+            f"No group with a known name has the JID {jid!r}. Nothing was sent. Find the group with list_chats."
+        )
+    return Recipient(jid, None, name, is_group=True)
+
+
+def _in_media_folder(path: Path) -> bool:
+    """Whether a path is a file in a chat's folder of the store, where only media is."""
+    resolved = path.resolve()
+    store = Path(MESSAGES_DB_PATH).resolve().parent
+    return resolved.parent.parent == store and "@" in resolved.parent.name
+
+
+def media_for_handover(message_id: str, chat_jid: str) -> Media:
+    """The file of a message, fetched from WhatsApp first when it is not on the disk. Raises HandoverError."""
+    try:
+        conn = _connect_messages_db()
+        try:
+            row = conn.execute(
+                "SELECT media_type, filename, timestamp FROM messages WHERE id = ? AND chat_jid = ?",
+                (message_id, chat_jid),
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        raise HandoverError("The WhatsApp database could not be read. Wait a minute and try once more.") from e
+    if row is None:
+        raise HandoverError("There is no such message in that chat. Check both ids with list_messages.")
+    kind, filename, timestamp = row
+    if kind not in _MEDIA_KINDS:
+        raise HandoverError(
+            "That message holds no file, so there is nothing to copy. Look for another with list_messages."
+        )
+
+    # Read before anything is fetched: nothing after the fetch may fail and leave the file behind.
+    received = datetime.fromisoformat(timestamp) if timestamp else None
+    folder = Path(MESSAGES_DB_PATH).resolve().parent / chat_jid.replace(":", "_")
+    try:
+        before = set(os.listdir(folder))
+    except FileNotFoundError:
+        before = set()
+    try:
+        path = download_media(message_id, chat_jid)
+    except TimeoutError as e:
+        raise HandoverError(f"{e}. If that fails too, skip this file and report it.") from e
+    if not path or not _in_media_folder(Path(path)) or not os.path.isfile(path):
+        raise HandoverError(
+            "The file could not be fetched: WhatsApp may no longer keep it, or the bridge is not running. "
+            "Try once more; if that fails too, skip this file and report it."
+        )
+    # Only a file seen to appear in the listed folder counts as fetched.
+    fetched = Path(path).resolve().parent == folder.resolve() and Path(path).name not in before
+
+    # The bridge makes up a name for everything but a document that came with one.
+    name = ""
+    if kind == "document" and filename and not re.fullmatch(r"document_[0-9]{8}_[0-9]{6}(_.*)?", filename):
+        name = _clean_text(filename.replace("\\", "/").rsplit("/", 1)[-1]).lstrip(". ")
+    if not name:
+        name = f"WhatsApp {kind}" + (f" {received:%Y-%m-%d}" if received else "") + _ending_from_content(path)
+    elif not os.path.splitext(name)[1]:
+        name += _ending_from_content(path)
+    return Media(path, name, kind, fetched, received)
+
+
+def _ending_from_content(path: str) -> str:
+    """The file ending that the first bytes ask for, or "" when they are not known."""
+    try:
+        with open(path, "rb") as file:
+            head = file.read(16)
+    except OSError:
+        return ""
+    for magic, ending in (
+        (b"\xff\xd8\xff", ".jpg"),
+        (b"\x89PNG\r\n\x1a\n", ".png"),
+        (b"GIF8", ".gif"),
+        (b"%PDF-", ".pdf"),
+        (b"OggS", ".ogg"),
+        (b"ID3", ".mp3"),
+        (b"#!AMR", ".amr"),
+    ):
+        if head.startswith(magic):
+            return ending
+    if head.startswith(b"RIFF"):
+        return {b"WEBP": ".webp", b"WAVE": ".wav"}.get(head[8:12], "")
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"heic", b"heix", b"mif1", b"msf1"):
+            return ".heic"
+        return {b"qt  ": ".mov", b"M4A ": ".m4a"}.get(brand, ".3gp" if brand.startswith(b"3g") else ".mp4")
+    if head.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = archive.namelist()
+        except Exception:  # a damaged archive can raise much besides BadZipFile
+            return ".zip"
+        for part, ending in (("word/", ".docx"), ("xl/", ".xlsx"), ("ppt/", ".pptx")):
+            if any(n.startswith(part) for n in names):
+                return ending
+        return ".zip"
+    return ""
+
+
+def delete_fetched_media(media: Media) -> None:
+    """Delete a file that media_for_handover fetched; one that was there before stays.
+
+    Raises ValueError for a path outside the chat folders of the store.
+    """
+    if not media.fetched:
+        return
+    path = Path(media.path)
+    if not _in_media_folder(path):
+        raise ValueError("Not deleting a file outside the store's media folders")
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as e:
+        print(f"A fetched file could not be deleted: {e.strerror}", file=sys.stderr)

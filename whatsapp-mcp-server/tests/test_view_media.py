@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 import main
 import media_preview
@@ -23,7 +23,7 @@ def test_view_media_returns_mcp_image_content(tmp_path, monkeypatch):
     image = main.view_media("message-1", "chat@g.us")
 
     assert image.to_image_content().type == "image"
-    assert image.to_image_content().mimeType == "image/png"
+    assert image.to_image_content().mime_type == "image/png"
     assert base64.b64decode(image.to_image_content().data) == b"image-bytes"
 
 
@@ -84,11 +84,10 @@ def bridge(tmp_path, monkeypatch):
 async def test_without_ffmpeg_the_bridge_shrinks_the_picture(bridge):
     bridge.answer = (200, "image/jpeg", b"shrunk by the bridge")
 
-    content = (
-        await main.mcp.call_tool("view_media", {"message_id": "m1", "chat_jid": "chat@g.us", "max_dimension": 256})
-    )[0]
+    answer = await main.mcp.call_tool("view_media", {"message_id": "m1", "chat_jid": "chat@g.us", "max_dimension": 256})
+    content = answer.content[0]
 
-    assert (content.type, content.mimeType) == ("image", "image/jpeg")
+    assert (content.type, content.mime_type) == ("image", "image/jpeg")
     assert base64.b64decode(content.data) == b"shrunk by the bridge"
     assert bridge.previews == [
         {

@@ -5,7 +5,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 import main
 import uploads
@@ -27,7 +27,7 @@ def tool_names(server):
 
 
 def test_the_tool_exists_only_when_uploads_are_set_up(tmp_path, monkeypatch):
-    server = FastMCP("t")
+    server = MCPServer("t")
     monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
     main.register_upload_tool(server)
     assert tool_names(server) == set()

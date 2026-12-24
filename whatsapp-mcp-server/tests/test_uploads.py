@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 import httpx
@@ -205,7 +206,8 @@ def test_a_refused_file_leaves_nothing_and_spends_the_ticket(server, name, body,
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, name)
     since = client.log.read_text()
-    assert drop(client, token, body).status_code == status
+    answer = drop(client, token, body)
+    assert answer.status_code == status and "create a new one" in answer.json()["error"]
     assert stored(files) == before
     [line] = logged(client, since)
     assert line.startswith(f"upload {uploads.ticket_id(token)[:12]}: {outcome}")
@@ -536,3 +538,75 @@ def test_a_socket_setting_that_names_no_sock_file_stops_the_start_and_deletes_no
 
 def test_a_used_ticket_cannot_outlive_the_mark_that_it_was_used():
     assert uploads.KEEP_SECONDS > uploads.TICKET_SECONDS + upload_server.RECEIVE_SECONDS
+
+
+UNSEEN = "\u00ad\u034f\u061c\u180e\u200b\u200c\u202e\u2060\u2066\ufe00\ufeff\ufff0\U0001d173\U000e0001\U000e0041\U000e007f\U000e0100\U000e01ef\U000e0fff"
+BLANKS = ["\u115f", "\u1160", "\u2800", "\u3164", "\uffa0", "\U00016fe4", "\U0001d159", "\t", "\u00a0", "\u3000"]
+
+
+def test_what_cannot_be_seen_is_taken_out_and_a_blank_is_a_plain_space():
+    assert uploads.without_unseen(f"a{UNSEEN}b") == "ab"
+    for blank in BLANKS:
+        assert uploads.without_unseen(f"a{blank}b\nc") == "a b\nc", f"U+{ord(blank):04X}"
+
+
+@pytest.mark.parametrize(
+    "seen",
+    [
+        "\U0001f44d\U0001f3fd",
+        "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466",
+        "\U0001f468\U0001f3fd\u200d\u2695\ufe0f",
+        "\u26f9\ufe0f\u200d\u2640\ufe0f",
+        "\U0001f3f3\ufe0f\u200d\U0001f308",
+        "\u2764\ufe0f\u200d\U0001f525",
+        "\u2764\ufe0f \u263a\ufe0e \u203c\ufe0f \u2139\ufe0f \u00a9\ufe0f",
+        "1\ufe0f\u20e3 #\ufe0f\u20e3 *\ufe0f\u20e3",
+        "\u0915\u094d\u200d\u0937",
+    ],
+    ids=["skin tone", "family", "profession", "two selectors", "flag", "heart", "symbols", "keycaps", "virama"],
+)
+def test_what_a_joiner_or_selector_changes_to_the_eye_stays_whole(seen):
+    assert uploads.without_unseen(f"a {seen} b {seen}") == f"a {seen} b {seen}"
+
+
+@pytest.mark.parametrize(
+    ("given", "seen"),
+    [
+        ("I\ufe0eB\ufe0fA\u200dN", "IBAN"),
+        ("G\u200cB 2\ufe0f9\u200d!\ufe0f", "GB 29!"),
+        ("1\ufe0f\u200d2", "12"),
+        ("\ufe0f\u200da \ufe0eb\n\u200dc", "a b\nc"),
+        ("\U0001f600\u200d", "\U0001f600"),
+        ("\U0001f600\u200db", "\U0001f600b"),
+        ("a\u200d\U0001f600", "a\U0001f600"),
+        ("\u2764\ufe0f\ufe0f\ufe0e", "\u2764\ufe0f"),
+        ("\U0001f468\u200d\u200d\ufe0f\u200d\U0001f469", "\U0001f468\ufe0f\u200d\U0001f469"),
+        ("\U0001f468\u200d\u200b\U0001f469", "\U0001f468\u200d\U0001f469"),
+        ("\u0915\u094d\u200d \u0915\u094d\u200d\u200d\u0937", "\u0915\u094d \u0915\u094d\u200d\u0937"),
+    ],
+)
+def test_a_joiner_or_selector_that_only_hides_something_is_taken_out(given, seen):
+    assert uploads.without_unseen(given) == seen
+
+
+LONG_NAME = (
+    "\u0414\u043e\u0433\u043e\u0432\u043e\u0440 \u0430\u0440\u0435\u043d\u0434\u044b " * 8
+    + "\u043f\u043e\u0434\u043f\u0438\u0441\u0430\u043d\u043d\u044b\u0439.pdf"
+)
+
+
+def test_a_handed_file_keeps_a_long_name_and_an_upload_link_does_not():
+    assert 200 < len(LONG_NAME.encode()) <= uploads.MAX_NAME_BYTES
+    assert uploads.drop_details("archive", urllib.parse.quote(LONG_NAME), None, None)["name"] == LONG_NAME
+    assert len(uploads.clean_name(LONG_NAME).encode()) <= uploads.MAX_STEM_BYTES + len(".pdf")
+
+
+@pytest.mark.parametrize(
+    "stem",
+    ["\u044f" * 200, "x" + "\U0001f468\u200d\U0001f469\u200d" * 40, "x" * 246 + "1\ufe0f\u20e3"],
+    ids=["letters", "joined emoji", "keycap"],
+)
+def test_a_name_cut_to_fit_stays_the_same_when_cleaned_again(stem):
+    name = uploads.clean_name(f"{stem}.pdf", handed=True)
+    assert name.endswith(".pdf") and len(name.encode()) <= uploads.MAX_NAME_BYTES
+    assert uploads.clean_name(name, handed=True) == name
