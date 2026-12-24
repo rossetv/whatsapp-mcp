@@ -34,7 +34,7 @@ Reading never marks anything as read. WhatsApp deletes old attachments from its 
 |---|---|
 | `send_message` | Sends text, as a reply or with @mentions if you like |
 | `send_file` | Sends a picture, video or document of up to 64 MB, with a caption |
-| `send_audio_message` | Sends a voice message from AAC, AMR, FLAC, M4A, Matroska, MP3, Ogg or WAV; FFmpeg converts what is not Ogg |
+| `send_audio_message` | Sends a voice message from AAC, AIFF, AMR, CAF, FLAC, M4A, Matroska, MP3, Ogg, WAV or WMA; FFmpeg converts what is not Ogg |
 | `send_reaction` | Adds or removes an emoji reaction |
 | `mark_messages_read` | Marks messages as read, which the sender can see |
 | `create_upload_link` | Takes a file from another machine; there only with [uploads](uploads.md) set up |

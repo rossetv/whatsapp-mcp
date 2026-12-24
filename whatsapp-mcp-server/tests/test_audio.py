@@ -23,7 +23,7 @@ def test_ffmpeg_is_held_to_plain_formats_and_local_files(tmp_path, monkeypatch):
     before_input = ran[0][: ran[0].index("-i")]
     assert before_input[before_input.index("-protocol_whitelist") + 1] == "file"
     formats = before_input[before_input.index("-format_whitelist") + 1].split(",")
-    assert set(formats) == {"aac", "amr", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
+    assert set(formats) == {"aac", "aiff", "amr", "asf", "caf", "flac", "matroska", "mov", "mp3", "ogg", "wav"}
 
 
 def make_empty(path):
@@ -44,6 +44,9 @@ def make_empty(path):
         ("flac", "flac"),
         ("webm", "libopus"),
         ("amr", None),
+        ("aiff", "pcm_s16be"),
+        ("caf", "pcm_s16le"),
+        ("wma", "wmav2"),
     ],
 )
 def test_ordinary_audio_still_converts(tmp_path, ending, codec):

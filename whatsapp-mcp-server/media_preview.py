@@ -25,7 +25,7 @@ MIN_MAX_DIMENSION = 1
 MAX_MAX_DIMENSION = 2048
 FFMPEG_TIMEOUT_SECONDS = 60
 # Pictures and video. Not image2, which takes a "%d" in a sender's file name to mean other files.
-_INPUT_FORMATS = "jpeg_pipe,png_pipe,webp_pipe,webp,webp_anim,gif,bmp_pipe,tiff_pipe,mov,matroska,avi"
+_INPUT_FORMATS = "jpeg_pipe,png_pipe,webp_pipe,webp,webp_anim,gif,bmp_pipe,tiff_pipe,mov,matroska,avi,asf,mpegts"
 
 
 class PreviewError(RuntimeError):
