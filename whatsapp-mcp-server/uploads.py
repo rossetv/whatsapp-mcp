@@ -74,29 +74,50 @@ _IGNORABLE = re.compile(
     "[\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff0-\ufff8"
     "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
 )
-# The joiner and the two that pick how an emoji looks.
-_JOINERS = "\u200d\ufe0e\ufe0f"
+# The joiner and the two selectors that pick how a symbol looks. Each could carry hidden bits.
+_ZWJ = "\u200d"
+_SELECTORS = "\ufe0e\ufe0f"
+# Symbols with an emoji form that Unicode files as punctuation or a letter.
+_ODD_SYMBOLS = "\u203c\u2049\u2139\u3030\u303d"
+_VIRAMA = 9  # the combining class
+
+
+def _emoji(c: str) -> bool:
+    return unicodedata.category(c) == "So" or "\U0001f3fb" <= c <= "\U0001f3ff"  # or a skin tone
+
+
+def _changes_the_look(c: str, before: list[str], after: str) -> bool:
+    """Whether a joiner or a selector, here, changes what a person sees."""
+    last = before[-1] if before else " "
+    if c in _SELECTORS:
+        if last in "0123456789#*":
+            return after == "\u20e3"  # a keycap
+        return last in _ODD_SYMBOLS or unicodedata.category(last)[0] == "S"
+    if unicodedata.combining(last) == _VIRAMA:
+        return unicodedata.category(after)[0] == "L"
+    if last in _SELECTORS:
+        last = before[-2]
+    return _emoji(last) and _emoji(after)
 
 
 def without_unseen(text: str) -> str:
     """Text without what a person cannot see. Every space but the line break becomes a plain one."""
-    kept: list[str] = []
+    seen: list[str] = []
     for c in text:
-        if c in _JOINERS:
-            # One is part of what it follows; more of them, or one after nothing, only hides something.
-            # An emoji such as the rainbow flag has the joiner after its emoji selector.
-            last = kept[-1] if kept else " "
-            if (last in _JOINERS or last.isspace()) and not (c == "\u200d" and last == "\ufe0f"):
-                continue
-        elif c == "\n":
+        if c == "\n" or c == _ZWJ or c in _SELECTORS:
             pass
         elif c == "\t" or c in _BLANKS or (c.isspace() and unicodedata.category(c) != "Cc"):
             c = " "
         elif unicodedata.category(c)[0] == "C" or _IGNORABLE.match(c):
             continue
-        kept.append(c)
-    # A joiner with nothing after it joins nothing.
-    return re.sub(r"\u200d(?=\s|\Z)", "", "".join(kept))
+        seen.append(c)
+    # A second pass, so that a joiner is judged by what stays around it.
+    kept: list[str] = []
+    for i, c in enumerate(seen):
+        after = seen[i + 1] if i + 1 < len(seen) else " "
+        if (c != _ZWJ and c not in _SELECTORS) or _changes_the_look(c, kept, after):
+            kept.append(c)
+    return "".join(kept)
 
 
 class UploadError(ValueError):
