@@ -1505,18 +1505,18 @@ func resolveRecipientJID(ctx context.Context, client *whatsmeow.Client, recipien
 	if recipientJID.Server == types.DefaultUserServer {
 		lid, lidErr := client.Store.LIDs.GetLIDForPN(ctx, recipientJID)
 		if lidErr == nil && !lid.IsEmpty() {
-			fmt.Printf("Resolved %s -> %s (LID)\n", recipientJID, lid)
+			fmt.Println("Resolved the recipient to a LID")
 			recipientJID = lid
 		} else {
 			// Cache miss or cache error — ask the WhatsApp server.
 			if lidErr != nil {
-				fmt.Printf("Warning: LID cache lookup failed for %s: %v, falling back to server\n", recipientJID, lidErr)
+				fmt.Printf("Warning: LID cache lookup failed: %v, falling back to server\n", lidErr)
 			}
 			info, infoErr := client.GetUserInfo(ctx, []types.JID{recipientJID})
 			if infoErr != nil {
-				fmt.Printf("Warning: server LID lookup failed for %s: %v\n", recipientJID, infoErr)
+				fmt.Printf("Warning: server LID lookup failed: %v\n", infoErr)
 			} else if userInfo, ok := info[recipientJID]; ok && !userInfo.LID.IsEmpty() {
-				fmt.Printf("Resolved %s -> %s (LID via server)\n", recipientJID, userInfo.LID)
+				fmt.Println("Resolved the recipient to a LID via the server")
 				recipientJID = userInfo.LID
 			}
 		}
