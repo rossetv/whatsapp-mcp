@@ -142,7 +142,6 @@ async def test_a_file_from_nobody_on_the_list_is_answered_like_an_unknown_link(a
         {"name": None},
         {"name": "%ff.pdf"},
         {"name": "a" * 252 + ".pdf"},
-        {"name": "run.exe"},
         {"since": "yesterday"},
         {"since": "2025-02-30T10:00:00Z"},
         {"since": "2025-03-03T10:00:00"},
@@ -150,7 +149,7 @@ async def test_a_file_from_nobody_on_the_list_is_answered_like_an_unknown_link(a
         {"place": "mail"},
         {"giver": "icloud", "place": "desktop"},
     ],
-    ids=["none", "not utf8", "too long", "kind", "words", "no such day", "no zone", "future", "app", "place"],
+    ids=["none", "not utf8", "too long", "words", "no such day", "no zone", "future", "app", "place"],
 )
 async def test_headers_that_are_wrong_are_refused_and_spend_nothing(app, wrong):
     client, tickets, files = app
@@ -159,6 +158,28 @@ async def test_headers_that_are_wrong_are_refused_and_spend_nothing(app, wrong):
     assert answer.status_code == 400 and answer.json()["error"]
     assert list(files.iterdir()) == []
     assert (await client.post("/drop", content=PDF, headers=headers(code))).status_code == 201
+
+
+@pytest.mark.parametrize("name", ["photos.zip", "notes"], ids=["kind not taken", "no ending"])
+async def test_a_kind_that_is_not_taken_is_answered_415_and_spends_nothing(app, name):
+    client, tickets, files = app
+    code, _, _ = uploads.create_send_ticket(tickets)
+    answer = await client.post("/drop", content=PDF, headers=headers(code, name=name))
+    assert answer.status_code == 415 and "link" not in answer.json()["error"]
+    assert list(files.iterdir()) == []
+    assert (await client.post("/drop", content=PDF, headers=headers(code))).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [(b"<html>", 415), (b"", 415), (b"%PDF-" + b"p" * uploads.MAX_BYTES, 413)],
+    ids=["another content", "empty", "too large"],
+)
+async def test_an_app_that_hands_over_a_refused_file_is_not_told_to_get_a_new_link(app, body, status):
+    client, tickets, _ = app
+    code, _, _ = uploads.create_send_ticket(tickets)
+    answer = await client.post("/drop", content=body, headers=headers(code))
+    assert answer.status_code == status and "link" not in answer.json()["error"]
 
 
 async def test_content_that_does_not_match_the_name_is_refused_and_gone(app):

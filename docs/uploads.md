@@ -64,4 +64,4 @@ An app sends `Host`, `Content-Length`, the file as the body, and:
 
 To send a file of one chat to somebody else, add this server's own link and inside address to [`WHATSAPP_HANDOVER`](configuration.md#hand-files-between-your-apps).
 
-`201` means taken. A refusal is `{"error": "…"}`; a link that is unknown, used or without a known `X-Drop-From` gets one and the same `404`. Waiting files are deleted within seconds of being sent or refused, when their time is up, and when the MCP server or the upload server starts, so run one of each. Six of them can take 192 MB.
+`201` means taken. `415` means the file's kind or content is not taken, and `413` that it is too large. A refusal is `{"error": "…"}`; a link that is unknown, used or without a known `X-Drop-From` gets one and the same `404`. Waiting files are deleted within seconds of being sent or refused, when their time is up, and when the MCP server or the upload server starts, so run one of each. Six of them can take 192 MB.

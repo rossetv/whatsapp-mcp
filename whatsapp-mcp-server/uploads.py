@@ -124,6 +124,10 @@ class UploadError(ValueError):
     """An upload that is refused, with a reason worth showing."""
 
 
+class KindError(UploadError):
+    """A name whose kind of file is not taken."""
+
+
 def clean_name(filename: str, handed: bool = False) -> str:
     """The name the recipient sees, without a path or characters that disguise it.
 
@@ -136,7 +140,7 @@ def clean_name(filename: str, handed: bool = False) -> str:
     extension = extension.lower()
     if extension not in ALLOWED:
         kinds = ", ".join(sorted(e[1:] for e in ALLOWED))
-        raise UploadError(f"The filename must end in one of: {kinds}. Convert other pictures to JPEG or PNG first.")
+        raise KindError(f"The filename must end in one of: {kinds}. Convert other pictures to JPEG or PNG first.")
     room = MAX_NAME_BYTES - len(extension) if handed else MAX_STEM_BYTES
     # Cleaned again, as the cut may leave a joiner or selector with nothing to act on.
     stem = without_unseen(stem.encode()[:room].decode(errors="ignore")).strip()

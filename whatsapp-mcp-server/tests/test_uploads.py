@@ -206,7 +206,8 @@ def test_a_refused_file_leaves_nothing_and_spends_the_ticket(server, name, body,
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, name)
     since = client.log.read_text()
-    assert drop(client, token, body).status_code == status
+    answer = drop(client, token, body)
+    assert answer.status_code == status and "create a new one" in answer.json()["error"]
     assert stored(files) == before
     [line] = logged(client, since)
     assert line.startswith(f"upload {uploads.ticket_id(token)[:12]}: {outcome}")

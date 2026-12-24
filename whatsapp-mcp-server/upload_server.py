@@ -118,6 +118,8 @@ async def upload(request: Request) -> JSONResponse:
                 request.headers.get("x-drop-since"),
                 request.headers.get("x-drop-place"),
             )
+        except uploads.KindError as exc:
+            return refuse(415, "refused type", str(exc))
         except uploads.UploadError as exc:
             return refuse(400, "refused headers", f"{exc} The link still works.")
         name = details["name"]
@@ -136,6 +138,8 @@ async def upload(request: Request) -> JSONResponse:
     no_room = (507, "no space", f"There is no room for the file now. Create a new link in {wait} minutes.")
     partial = folder / ".partial"
     limit = uploads.MAX_BYTES >> 20
+    # An app that hands a file over would only be refused again with a new link.
+    retry = "" if send else " The link is used up; create a new one."
     try:
         folder.mkdir(mode=0o700)
     except FileExistsError:
@@ -154,10 +158,9 @@ async def upload(request: Request) -> JSONResponse:
                 return refuse(408, "too late", "The link ran out before the file was in. Create a new link.")
             _record(final, details, size, digest, ticket["expires"])
     except uploads.UploadError as exc:
-        return refuse(415, "refused type", f"{exc} The link is used up; create a new one.")
+        return refuse(415, "refused type", f"{exc}{retry}")
     except OverflowError:
-        reason = f"The file is larger than {limit} MB. The link is used up; create a new one."
-        return refuse(413, "too large", reason)
+        return refuse(413, "too large", f"The file is larger than {limit} MB.{retry}")
     except (TimeoutError, ClientDisconnect):
         return refuse(408, "cut off or timed out", "The upload did not finish. Create a new link.")
     except OSError:
