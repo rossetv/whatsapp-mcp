@@ -562,8 +562,29 @@ def test_what_cannot_be_seen_is_taken_out_and_a_blank_is_a_plain_space():
         "\u2764\ufe0f \u263a\ufe0e \u203c\ufe0f \u2139\ufe0f \u00a9\ufe0f",
         "1\ufe0f\u20e3 #\ufe0f\u20e3 *\ufe0f\u20e3",
         "\u0915\u094d\u200d\u0937",
+        " ".join(
+            "\U0001f3f4" + "".join(chr(0xE0000 + ord(c)) for c in region) + "\U000e007f"
+            for region in ("gbeng", "gbsct", "gbwls")
+        ),
+        "\u0645\u06cc\u200c\u0631\u0648\u0645 \u062e\u0627\u0646\u0647\u0654\u200c\u0627\u0634",
+        "\U0001fae9 \U0001fae9\ufe0f \U0001f468\u200d\U0001fae9",
+        "\U0001f642\u200d\u2194\ufe0f \U0001f642\u200d\u2195\ufe0f",
     ],
-    ids=["skin tone", "family", "profession", "two selectors", "flag", "heart", "symbols", "keycaps", "virama"],
+    ids=[
+        "skin tone",
+        "family",
+        "profession",
+        "two selectors",
+        "flag",
+        "heart",
+        "symbols",
+        "keycaps",
+        "virama",
+        "home nations",
+        "persian",
+        "newer emoji",
+        "head shaking",
+    ],
 )
 def test_what_a_joiner_or_selector_changes_to_the_eye_stays_whole(seen):
     assert uploads.without_unseen(f"a {seen} b {seen}") == f"a {seen} b {seen}"
@@ -577,6 +598,9 @@ def test_what_a_joiner_or_selector_changes_to_the_eye_stays_whole(seen):
         ("1\ufe0f\u200d2", "12"),
         ("\ufe0f\u200da \ufe0eb\n\u200dc", "a b\nc"),
         ("\U0001f600\u200d", "\U0001f600"),
+        ("\u0645\u200c \u200c\u0631 a\u200c\u0631", "\u0645 \u0631 a\u0631"),
+        ("\U0001f3f4\U000e0068\U000e0069\U000e007f", "\U0001f3f4"),
+        ("a\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", "a"),
         ("\U0001f600\u200db", "\U0001f600b"),
         ("a\u200d\U0001f600", "a\U0001f600"),
         ("\u2764\ufe0f\ufe0f\ufe0e", "\u2764\ufe0f"),
