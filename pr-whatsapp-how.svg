@@ -1,0 +1,249 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="894" viewBox="0 0 830 894" role="img" aria-label="Three flows. A copy: another app makes a one-time link, Claude passes it on, and whatsapp-mcp sends the file straight to that app. To a person: whatsapp-mcp makes the link, the other app leaves the file with it, it waits at most 15 minutes, WhatsApp asks in the chat, a yes sends it once and a no deletes it. A lost answer: Claude is told not to copy again now, but to wait and look in the other app."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.off{opacity:0}.play{animation:20.4s linear infinite}
+@keyframes k0{0%,9.78%{opacity:0}10.76%,12.96%{opacity:1}13.94%,100%{opacity:0}}@keyframes k1{0%,12.48%{opacity:0;stroke-dashoffset:44}12.57%{opacity:1;stroke-dashoffset:44}14.73%,17.17%{opacity:1;stroke-dashoffset:0}18.64%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,12.48%{transform:translate(262px,169px);opacity:0}12.62%{transform:translate(262px,169px);opacity:1}14.73%{transform:translate(306px,169px);opacity:1}15.7%,100%{transform:translate(306px,169px);opacity:0}}@keyframes k3{0%,14.73%{opacity:0}15.7%,17.91%{opacity:1}18.88%,100%{opacity:0}}@keyframes k4{0%,17.42%{opacity:0;stroke-dashoffset:44}17.51%{opacity:1;stroke-dashoffset:44}19.67%,22.11%{opacity:1;stroke-dashoffset:0}23.58%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,17.42%{transform:translate(524px,169px);opacity:0}17.56%{transform:translate(524px,169px);opacity:1}19.67%{transform:translate(568px,169px);opacity:1}20.65%,100%{transform:translate(568px,169px);opacity:0}}@keyframes k6{0%,19.67%{opacity:0}20.65%,22.85%{opacity:1}23.83%,100%{opacity:0}}@keyframes k7{0%,22.36%{opacity:0;stroke-dashoffset:576.5}22.46%{opacity:1;stroke-dashoffset:576.5}30.19%,32.63%{opacity:1;stroke-dashoffset:0}34.1%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,22.36%{transform:translate(677px,218px);opacity:0}22.5%{transform:translate(677px,218px);opacity:1}22.78%{transform:translate(677px,239px);opacity:1}22.88%{transform:translate(674.8px,245.8px);opacity:1}22.97%{transform:translate(668px,248px);opacity:1}29.72%{transform:translate(162px,248px);opacity:1}29.81%{transform:translate(155.3px,245.8px);opacity:1}29.91%{transform:translate(153px,239px);opacity:1}30.19%{transform:translate(153px,218px);opacity:1}31.16%,100%{transform:translate(153px,218px);opacity:0}}@keyframes k9{0%,30.19%{opacity:0}31.16%,33.37%{opacity:1}34.34%,100%{opacity:0}}@keyframes k10{0%,36.3%{opacity:0}37.28%,39.48%{opacity:1}40.46%,100%{opacity:0}}@keyframes k11{0%,38.99%{opacity:0;stroke-dashoffset:44}39.09%{opacity:1;stroke-dashoffset:44}41.24%,43.69%{opacity:1;stroke-dashoffset:0}45.16%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,38.99%{transform:translate(262px,379px);opacity:0}39.14%{transform:translate(262px,379px);opacity:1}41.24%{transform:translate(306px,379px);opacity:1}42.22%,100%{transform:translate(306px,379px);opacity:0}}@keyframes k13{0%,41.24%{opacity:0}42.22%,44.42%{opacity:1}45.4%,100%{opacity:0}}@keyframes k14{0%,43.93%{opacity:0;stroke-dashoffset:44}44.03%{opacity:1;stroke-dashoffset:44}46.18%,48.63%{opacity:1;stroke-dashoffset:0}50.1%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,43.93%{transform:translate(524px,379px);opacity:0}44.08%{transform:translate(524px,379px);opacity:1}46.18%{transform:translate(568px,379px);opacity:1}47.16%,100%{transform:translate(568px,379px);opacity:0}}@keyframes k16{0%,46.18%{opacity:0}47.16%,49.36%{opacity:1}50.34%,100%{opacity:0}}@keyframes k17{0%,48.87%{opacity:0;stroke-dashoffset:44}48.97%{opacity:1;stroke-dashoffset:44}51.13%,53.57%{opacity:1;stroke-dashoffset:0}55.04%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%,48.87%{transform:translate(677px,428px);opacity:0}49.02%{transform:translate(677px,428px);opacity:1}51.13%{transform:translate(677px,472px);opacity:1}52.1%,100%{transform:translate(677px,472px);opacity:0}}@keyframes k19{0%,51.13%{opacity:0}52.1%,54.31%{opacity:1}55.28%,100%{opacity:0}}@keyframes k20{0%,53.82%{opacity:0;stroke-dashoffset:44}53.91%{opacity:1;stroke-dashoffset:44}56.07%,58.51%{opacity:1;stroke-dashoffset:0}59.98%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k21{0%,53.82%{transform:translate(568px,521px);opacity:0}53.96%{transform:translate(568px,521px);opacity:1}56.07%{transform:translate(524px,521px);opacity:1}57.05%,100%{transform:translate(524px,521px);opacity:0}}@keyframes k22{0%,56.07%{opacity:0}57.05%,59.25%{opacity:1}60.23%,100%{opacity:0}}@keyframes k23{0%,58.76%{opacity:0;stroke-dashoffset:44}58.86%{opacity:1;stroke-dashoffset:44}61.01%,63.45%{opacity:1;stroke-dashoffset:0}64.92%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k24{0%,58.76%{transform:translate(306px,521px);opacity:0}58.9%{transform:translate(306px,521px);opacity:1}61.01%{transform:translate(262px,521px);opacity:1}61.99%,100%{transform:translate(262px,521px);opacity:0}}@keyframes k25{0%,61.01%{opacity:0}61.99%,64.19%{opacity:1}65.17%,100%{opacity:0}}@keyframes k26{0%,67.12%{opacity:0}68.1%,70.3%{opacity:1}71.28%,100%{opacity:0}}@keyframes k27{0%,69.81%{opacity:0;stroke-dashoffset:40}69.91%{opacity:1;stroke-dashoffset:40}72.02%,74.46%{opacity:1;stroke-dashoffset:0}75.93%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k28{0%,69.81%{transform:translate(415px,570px);opacity:0}69.96%{transform:translate(415px,570px);opacity:1}72.02%{transform:translate(415px,610px);opacity:1}72.99%,100%{transform:translate(415px,610px);opacity:0}}@keyframes k29{0%,72.02%{opacity:0}72.99%,77.89%{opacity:1}78.86%,100%{opacity:0}}@keyframes k30{0%,80.82%{opacity:0}81.8%,84%{opacity:1}84.98%,100%{opacity:0}}@keyframes k31{0%,83.51%{opacity:0;stroke-dashoffset:44}83.61%{opacity:1;stroke-dashoffset:44}85.76%,88.21%{opacity:1;stroke-dashoffset:0}89.68%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k32{0%,83.51%{transform:translate(262px,801px);opacity:0}83.66%{transform:translate(262px,801px);opacity:1}85.76%{transform:translate(306px,801px);opacity:1}86.74%,100%{transform:translate(306px,801px);opacity:0}}@keyframes k33{0%,85.76%{opacity:0}86.74%,88.94%{opacity:1}89.92%,100%{opacity:0}}@keyframes k34{0%,88.45%{opacity:0;stroke-dashoffset:44}88.55%{opacity:1;stroke-dashoffset:44}90.7%,93.15%{opacity:1;stroke-dashoffset:0}94.62%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k35{0%,88.45%{transform:translate(524px,801px);opacity:0}88.6%{transform:translate(524px,801px);opacity:1}90.7%{transform:translate(568px,801px);opacity:1}91.68%,100%{transform:translate(568px,801px);opacity:0}}@keyframes k36{0%,90.7%{opacity:0}91.68%,93.88%{opacity:1}94.86%,100%{opacity:0}}@keyframes k37{0%,8.56%{opacity:1}9.54%,96.33%{opacity:0}97.55%,100%{opacity:1}}@keyframes k38{0%,9.78%{opacity:0}10.76%,34.83%{opacity:1}35.81%,100%{opacity:0}}@keyframes k39{0%,36.3%{opacity:0}37.28%,65.66%{opacity:1}66.63%,100%{opacity:0}}@keyframes k40{0%,67.12%{opacity:0}68.1%,79.35%{opacity:1}80.33%,100%{opacity:0}}@keyframes k41{0%,80.82%{opacity:0}81.8%,95.35%{opacity:1}96.33%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="893" rx="14" class="page"/>
+<rect x="24" y="92" width="782" height="178" rx="14" class="tint-grey"/>
+<rect x="44" y="121.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="44" y="120" width="218" height="98" rx="10" class="card"/>
+<rect x="56" y="154" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(61.4 159.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="96" y="148.8" textLength="133.1" class="f-bold c-ink">Another of your apps</text>
+<text x="96" y="165.3" textLength="116.9" class="f-small c-quiet">gives a one-time link</text>
+<text x="96" y="181.8" textLength="129.8" class="f-small c-quiet">when Claude asks, and</text>
+<text x="96" y="198.3" textLength="72.6" class="f-small c-quiet">takes the file</text>
+<rect x="306" y="121.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="306" y="120" width="218" height="98" rx="10" class="card"/>
+<rect x="318" y="154" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(323.4 159.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="358" y="157" textLength="44.2" class="f-bold c-ink">Claude</text>
+<text x="358" y="173.5" textLength="129.5" class="f-small c-quiet">passes the link on, and</text>
+<text x="358" y="190" textLength="107.9" class="f-small c-quiet">never holds the file</text>
+<rect x="568" y="121.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="568" y="120" width="218" height="98" rx="10" class="tint-blue marked"/>
+<rect x="580" y="154" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(585.4 159.4) scale(0.8)" class="icon s-white"><path d="M20.6 3.4L3.4 10.2l6.8 3.6 3.6 6.8zM10.2 13.8l4.4-4.4"/></g>
+<text x="620" y="148.8" textLength="95.4" class="f-bold c-ink">whatsapp-mcp</text>
+<text x="620" y="165.3" textLength="128.9" class="f-small c-quiet">sends the file of a chat</text>
+<text x="620" y="181.8" textLength="133.8" class="f-small c-quiet">message straight to the</text>
+<text x="620" y="198.3" textLength="54.6" class="f-small c-quiet">other app</text>
+<path d="M262 169L306 169" class="line"/>
+<path d="M301.2 165.4L306 169L301.2 172.6" class="line"/>
+<text x="284" y="160" text-anchor="middle" textLength="19.5" class="f-small c-quiet">link</text>
+<path d="M524 169L568 169" class="line"/>
+<path d="M563.2 165.4L568 169L563.2 172.6" class="line"/>
+<text x="546" y="160" text-anchor="middle" textLength="19.5" class="f-small c-quiet">link</text>
+<path d="M677 218L677 239Q677 248 668 248L162 248Q153 248 153 239L153 218" class="line"/>
+<path d="M149.4 222.8L153 218L156.6 222.8" class="line"/>
+<text x="415" y="242" text-anchor="middle" textLength="38.8" class="f-small c-quiet">the file</text>
+<rect x="24" y="302" width="782" height="390" rx="14" class="tint-grey"/>
+<rect x="44" y="331.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="44" y="330" width="218" height="98" rx="10" class="tint-blue marked"/>
+<rect x="56" y="364" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(61.4 369.4) scale(0.8)" class="icon s-white"><rect x="5" y="10.8" width="14" height="9.6" rx="2.2"/><path d="M8.2 10.8V7.7a3.8 3.8 0 0 1 7.6 0v3.1M12 14.6v2.2"/></g>
+<text x="96" y="367" textLength="95.4" class="f-bold c-ink">whatsapp-mcp</text>
+<text x="96" y="383.5" textLength="116.9" class="f-small c-quiet">gives a one-time link</text>
+<text x="96" y="400" textLength="101.9" class="f-small c-quiet">when Claude asks</text>
+<rect x="306" y="331.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="306" y="330" width="218" height="98" rx="10" class="card"/>
+<rect x="318" y="364" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(323.4 369.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="358" y="367" textLength="44.2" class="f-bold c-ink">Claude</text>
+<text x="358" y="383.5" textLength="129.5" class="f-small c-quiet">passes the link on, and</text>
+<text x="358" y="400" textLength="107.9" class="f-small c-quiet">never holds the file</text>
+<rect x="568" y="331.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="568" y="330" width="218" height="98" rx="10" class="card"/>
+<rect x="580" y="364" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(585.4 369.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="620" y="367" textLength="133.1" class="f-bold c-ink">Another of your apps</text>
+<text x="620" y="383.5" textLength="138" class="f-small c-quiet">has the file, and sends it</text>
+<text x="620" y="400" textLength="85.7" class="f-small c-quiet">on with the link</text>
+<rect x="568" y="473.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="568" y="472" width="218" height="98" rx="10" class="tint-blue marked"/>
+<rect x="580" y="506" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(585.4 511.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="620" y="509" textLength="95.4" class="f-bold c-ink">whatsapp-mcp</text>
+<text x="620" y="525.5" textLength="123" class="f-small c-quiet">keeps the file waiting,</text>
+<text x="620" y="542" textLength="126.1" class="f-small c-quiet">for at most 15 minutes</text>
+<rect x="306" y="473.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="306" y="472" width="218" height="98" rx="10" class="tint-blue marked"/>
+<rect x="318" y="506" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(323.4 511.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="358" y="509" textLength="60.1" class="f-bold c-ink">Your chat</text>
+<text x="358" y="525.5" textLength="114.6" class="f-small c-quiet">WhatsApp asks you:</text>
+<text x="358" y="542" textLength="132.1" class="f-small c-quiet">this file, to this person?</text>
+<rect x="44" y="473.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="44" y="472" width="218" height="98" rx="10" class="card"/>
+<rect x="56" y="506" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(61.4 511.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="96" y="509" textLength="77" class="f-bold c-ink">Elena Marsh</text>
+<text x="96" y="525.5" textLength="84.4" class="f-small c-quiet">gets the file on</text>
+<text x="96" y="542" textLength="92.9" class="f-small c-quiet">WhatsApp, once</text>
+<rect x="306" y="611.5" width="480" height="62" rx="10" class="shade"/>
+<rect x="306" y="610" width="480" height="62" rx="10" class="tint-blue marked"/>
+<rect x="318" y="626" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(323.4 631.4) scale(0.8)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="358" y="637.3" textLength="95.2" class="f-bold c-ink">Nothing is sent</text>
+<text x="358" y="653.8" textLength="345.9" class="f-small c-quiet">The waiting file is deleted, and Claude is told not to try again.</text>
+<path d="M262 379L306 379" class="line"/>
+<path d="M301.2 375.4L306 379L301.2 382.6" class="line"/>
+<text x="284" y="370" text-anchor="middle" textLength="19.5" class="f-small c-quiet">link</text>
+<path d="M524 379L568 379" class="line"/>
+<path d="M563.2 375.4L568 379L563.2 382.6" class="line"/>
+<text x="546" y="370" text-anchor="middle" textLength="19.5" class="f-small c-quiet">link</text>
+<path d="M677 428L677 472" class="line"/>
+<path d="M673.4 467.2L677 472L680.6 467.2" class="line"/>
+<text x="689" y="454" textLength="38.8" class="f-small c-quiet">the file</text>
+<path d="M568 521L524 521" class="line"/>
+<path d="M528.8 517.4L524 521L528.8 524.6" class="line"/>
+<text x="546" y="512" text-anchor="middle" textLength="25.5" class="f-small c-quiet">asks</text>
+<path d="M306 521L262 521" class="line"/>
+<path d="M266.8 517.4L262 521L266.8 524.6" class="line"/>
+<text x="284" y="512" text-anchor="middle" textLength="19.4" class="f-small c-quiet">yes</text>
+<path d="M415 570L415 610" class="line"/>
+<path d="M411.4 605.2L415 610L418.6 605.2" class="line"/>
+<text x="427" y="594" textLength="14.1" class="f-small c-quiet">no</text>
+<rect x="24" y="724" width="782" height="146" rx="14" class="tint-grey"/>
+<rect x="44" y="753.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="44" y="752" width="218" height="98" rx="10" class="tint-blue marked"/>
+<rect x="56" y="786" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(61.4 791.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="96" y="780.8" textLength="95.4" class="f-bold c-ink">whatsapp-mcp</text>
+<text x="96" y="797.3" textLength="109.9" class="f-small c-quiet">sent the file, but no</text>
+<text x="96" y="813.8" textLength="119.7" class="f-small c-quiet">clear answer came: it</text>
+<text x="96" y="830.3" textLength="96" class="f-small c-quiet">may have arrived</text>
+<rect x="306" y="753.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="306" y="752" width="218" height="98" rx="10" class="tint-blue marked"/>
+<rect x="318" y="786" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(323.4 791.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="358" y="780.8" textLength="44.2" class="f-bold c-ink">Claude</text>
+<text x="358" y="797.3" textLength="119.1" class="f-small c-quiet">is told: do not copy it</text>
+<text x="358" y="813.8" textLength="96.2" class="f-small c-quiet">again now, wait a</text>
+<text x="358" y="830.3" textLength="97.9" class="f-small c-quiet">minute, then look</text>
+<rect x="568" y="753.5" width="218" height="98" rx="10" class="shade"/>
+<rect x="568" y="752" width="218" height="98" rx="10" class="card"/>
+<rect x="580" y="786" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(585.4 791.4) scale(0.8)" class="icon s-white"><circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4l5 5"/></g>
+<text x="620" y="780.8" textLength="133.1" class="f-bold c-ink">Another of your apps</text>
+<text x="620" y="797.3" textLength="137.2" class="f-small c-quiet">File there: Claude stops.</text>
+<text x="620" y="813.8" textLength="138.5" class="f-small c-quiet">Not there: the same link,</text>
+<text x="620" y="830.3" textLength="63.4" class="f-small c-quiet">once more.</text>
+<path d="M262 801L306 801" class="line"/>
+<path d="M301.2 797.4L306 801L301.2 804.6" class="line"/>
+<text x="284" y="792" text-anchor="middle" textLength="23.5" class="f-small c-quiet">tells</text>
+<path d="M524 801L568 801" class="line"/>
+<path d="M563.2 797.4L568 801L563.2 804.6" class="line"/>
+<text x="546" y="792" text-anchor="middle" textLength="29.8" class="f-small c-quiet">looks</text>
+<text x="24" y="40" textLength="561.7" class="f-title c-ink">The file goes from app to app; Claude carries only a link</text>
+<g class="play" style="animation-name:k37">
+<text x="24" y="63" textLength="457.1" class="f-sub c-quiet">A one-time link takes one file. Blue is what this change adds or alters.</text>
+</g>
+<g class="play off" style="animation-name:k0">
+<rect x="43" y="119" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M262 169L306 169" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k1"/>
+<g class="play off" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k3">
+<rect x="305" y="119" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M524 169L568 169" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k4"/>
+<g class="play off" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k6">
+<rect x="567" y="119" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M677 218L677 239Q677 248 668 248L162 248Q153 248 153 239L153 218" stroke-dasharray="576.5" class="play off hot l-blue" style="animation-name:k7"/>
+<g class="play off" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k9">
+<rect x="43" y="119" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<g class="play off" style="animation-name:k10">
+<rect x="43" y="329" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M262 379L306 379" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k11"/>
+<g class="play off" style="animation-name:k12"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k13">
+<rect x="305" y="329" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M524 379L568 379" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k14"/>
+<g class="play off" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k16">
+<rect x="567" y="329" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M677 428L677 472" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k17"/>
+<g class="play off" style="animation-name:k18"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k19">
+<rect x="567" y="471" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M568 521L524 521" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k20"/>
+<g class="play off" style="animation-name:k21"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k22">
+<rect x="305" y="471" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M306 521L262 521" stroke-dasharray="44" class="play off hot l-blue" style="animation-name:k23"/>
+<g class="play off" style="animation-name:k24"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k25">
+<rect x="43" y="471" width="220" height="100" rx="11" class="ring l-blue"/>
+</g>
+<g class="play off" style="animation-name:k26">
+<rect x="305" y="471" width="220" height="100" rx="11" class="ring l-red"/>
+</g>
+<path d="M415 570L415 610" stroke-dasharray="40" class="play off hot l-red" style="animation-name:k27"/>
+<g class="play off" style="animation-name:k28"><circle r="9" class="solid-red halo"/><circle r="4.5" class="solid-red"/></g>
+<g class="play off" style="animation-name:k29">
+<rect x="305" y="609" width="482" height="64" rx="11" class="ring l-red"/>
+</g>
+<g class="play off" style="animation-name:k30">
+<rect x="43" y="751" width="220" height="100" rx="11" class="ring l-red"/>
+</g>
+<path d="M262 801L306 801" stroke-dasharray="44" class="play off hot l-red" style="animation-name:k31"/>
+<g class="play off" style="animation-name:k32"><circle r="9" class="solid-red halo"/><circle r="4.5" class="solid-red"/></g>
+<g class="play off" style="animation-name:k33">
+<rect x="305" y="751" width="220" height="100" rx="11" class="ring l-red"/>
+</g>
+<path d="M524 801L568 801" stroke-dasharray="44" class="play off hot l-red" style="animation-name:k34"/>
+<g class="play off" style="animation-name:k35"><circle r="9" class="solid-red halo"/><circle r="4.5" class="solid-red"/></g>
+<g class="play off" style="animation-name:k36">
+<rect x="567" y="751" width="220" height="100" rx="11" class="ring l-red"/>
+</g>
+<g class="play off" style="animation-name:k38">
+<text x="24" y="63" textLength="389.4" class="f-sub c-blue">A copy: the link goes one way, the file comes straight back.</text>
+</g>
+<g class="play off" style="animation-name:k39">
+<text x="24" y="63" textLength="284.9" class="f-sub c-blue">To a person: the file waits until you say yes.</text>
+</g>
+<g class="play off" style="animation-name:k40">
+<text x="24" y="63" textLength="329.9" class="f-sub c-red">You say no: nothing is sent, and the file is deleted.</text>
+</g>
+<g class="play off" style="animation-name:k41">
+<text x="24" y="63" textLength="433.7" class="f-sub c-red">The answer is lost: Claude waits, then looks, before anything else.</text>
+</g>
+<rect x="40" y="81" width="245.1" height="22" rx="11" class="on-page"/>
+<circle cx="58" cy="92" r="9" class="solid-grey"/>
+<text x="58" y="96.2" text-anchor="middle" textLength="5.9" class="f-label c-white">1</text>
+<text x="74" y="96.2" textLength="181.3" class="f-label c-grey">A copy to another of your apps</text>
+<rect x="724.9" y="109" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="734.9" y="124.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="40" y="291" width="158.9" height="22" rx="11" class="on-page"/>
+<circle cx="58" cy="302" r="9" class="solid-grey"/>
+<text x="58" y="306.2" text-anchor="middle" textLength="7.6" class="f-label c-white">2</text>
+<text x="74" y="306.2" textLength="104.4" class="f-label c-grey">A file for a person</text>
+<rect x="200.9" y="319" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="210.9" y="334.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="724.9" y="461" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="734.9" y="476.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="462.9" y="461" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="472.9" y="476.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="724.9" y="599" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="734.9" y="614.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="40" y="713" width="262.9" height="22" rx="11" class="on-page"/>
+<circle cx="58" cy="724" r="9" class="solid-grey"/>
+<text x="58" y="728.2" text-anchor="middle" textLength="7.9" class="f-label c-white">3</text>
+<text x="74" y="728.2" textLength="197.3" class="f-label c-grey">When the answer to a copy is lost</text>
+<rect x="200.9" y="741" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="210.9" y="756.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="462.9" y="741" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="472.9" y="756.2" textLength="24.2" class="f-label c-blue">new</text>
+</svg>
