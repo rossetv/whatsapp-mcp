@@ -196,7 +196,8 @@ async def test_only_so_many_wait_at_once_and_the_one_turned_away_keeps_its_link(
     waiting = [await hand_over(app) for _ in range(upload_server.MAX_WAITING)]
     code, _, _ = uploads.create_send_ticket(tickets)
     full = await client.post("/drop", content=PDF, headers=headers(code))
-    assert full.status_code == 503 and int(full.headers["retry-after"]) > 0
+    assert full.status_code == 503 and "15 minutes" in full.json()["error"]
+    assert "retry-after" not in full.headers  # no other app should be told a time the words do not say
     uploads.finish_send_file(tickets, waiting[0])
     upload_server.sweep_send(tickets, files)
     assert (await client.post("/drop", content=PDF, headers=headers(code))).status_code == 201
