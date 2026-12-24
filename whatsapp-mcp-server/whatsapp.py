@@ -16,6 +16,7 @@ import requests
 from urllib3.exceptions import NewConnectionError
 
 import audio
+from media_preview import PreviewError
 
 # Configuration via environment variables with sensible defaults
 _DEFAULT_BRIDGE_STORE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "whatsapp-bridge", "store")
@@ -1712,3 +1713,28 @@ def download_media(message_id: str, chat_jid: str) -> str | None:
     except Exception as e:
         print(f"Unexpected error: {str(e)}")
         return None
+
+
+def preview_media(message_id: str, chat_jid: str, max_dimension: int) -> bytes:
+    """Ask the bridge for a message's picture as a JPEG whose longer side is at most max_dimension."""
+    try:
+        response = requests.post(
+            f"{WHATSAPP_API_BASE_URL}/preview",
+            json={"message_id": message_id, "chat_jid": chat_jid, "max_dimension": max_dimension},
+            headers=_bridge_headers(),
+            timeout=(5, 120),
+        )
+    except requests.RequestException as e:
+        raise PreviewError(f"The bridge could not be asked for this picture: {e}") from e
+    if response.status_code == 200 and response.headers.get("Content-Type") == "image/jpeg":
+        return response.content
+    if response.status_code == 404:
+        raise PreviewError(
+            "This picture cannot be shown: ffmpeg is not installed, and the bridge is too old to shrink pictures. "
+            "Update the bridge."
+        )
+    try:
+        reason = response.json()["message"]
+    except (ValueError, KeyError, TypeError):
+        reason = f"HTTP {response.status_code} - {response.text[:200]}"
+    raise PreviewError(f"ffmpeg is not installed, and the bridge could not show this instead: {reason}")

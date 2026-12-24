@@ -57,6 +57,9 @@ from whatsapp import (
     mark_messages_read as whatsapp_mark_messages_read,
 )
 from whatsapp import (
+    preview_media as whatsapp_preview_media,
+)
+from whatsapp import (
     search_contacts as whatsapp_search_contacts,
 )
 from whatsapp import (
@@ -650,15 +653,15 @@ def view_media(
 
     download_media only returns a local file path, which a client without
     filesystem access cannot open. This returns the picture itself instead.
-    Videos return their first frame, which is enough to tell what was sent.
-    Both are downscaled so a single photo cannot flood the context. Voice notes
+    Videos return their first frame, but only where ffmpeg is installed. Both
+    are downscaled so a single photo cannot flood the context. Voice notes
     are not images — use transcribe_audio or read the transcript from the
     message content with list_messages.
 
     Args:
         message_id: The ID of the message containing the media
         chat_jid: The JID of the chat containing the message
-        max_dimension: Longest edge of the returned image in pixels (default 1024)
+        max_dimension: The most pixels the image's longer edge may have (default 1024); it is never enlarged
 
     Returns:
         Image content on success, otherwise a dictionary explaining why not
@@ -672,11 +675,17 @@ def view_media(
     if not file_path:
         return {"success": False, "message": "Failed to download media"}
 
-    with tempfile.TemporaryDirectory() as work_dir:
-        try:
-            data, image_format = media_preview.render_preview(file_path, max_dimension=max_dimension, work_dir=work_dir)
-        except media_preview.PreviewError as exc:
-            return {"success": False, "message": str(exc), "file_path": file_path}
+    try:
+        if media_preview.ffmpeg_available():
+            with tempfile.TemporaryDirectory() as work_dir:
+                data, image_format = media_preview.render_preview(
+                    file_path, max_dimension=max_dimension, work_dir=work_dir
+                )
+        else:
+            media_preview.check_viewable(file_path)
+            data, image_format = whatsapp_preview_media(message_id, chat_jid, max_dimension), "jpeg"
+    except media_preview.PreviewError as exc:
+        return {"success": False, "message": str(exc), "file_path": file_path}
 
     return Image(data=data, format=image_format)
 
