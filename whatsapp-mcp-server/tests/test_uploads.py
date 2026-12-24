@@ -69,6 +69,10 @@ def put(client, token, body):
     return client.put("/upload", content=body, headers={"X-Upload-Token": token})
 
 
+def drop(client, token, body):
+    return client.post("/drop", content=body, headers={"X-Upload-Token": token})
+
+
 def stored(files):
     return [p for p in files.rglob("*") if p.is_file()]
 
@@ -110,6 +114,43 @@ def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
     assert path.stat().st_mode & 0o777 == 0o600
     # The whole of it: no token, file name or content, and nothing for the second try.
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: accepted, {len(JPEG)} bytes"]
+
+
+@pytest.mark.parametrize(("way", "other"), [(drop, put), (put, drop), (drop, drop)])
+def test_a_link_works_once_whichever_way_the_file_comes(server, way, other):
+    client, tickets, _ = server
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    since = client.log.read_text()
+    first, again, unknown = way(client, token, JPEG), other(client, token, JPEG), other(client, "A" * 43, JPEG)
+    assert (first.status_code, first.json()["sha256"]) == (201, hashlib.sha256(JPEG).hexdigest())
+    assert (again.status_code, again.content) == (unknown.status_code, unknown.content) == (404, unknown.content)
+    assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: accepted, {len(JPEG)} bytes"]
+
+
+@pytest.mark.parametrize(("method", "path"), [("POST", "/drop"), ("PUT", "/upload")])
+def test_two_tokens_are_as_good_as_none_and_spend_nothing(server, method, path):
+    client, tickets, _ = server
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    for second in (token, "A" * 43):
+        headers = [("X-Upload-Token", token), ("X-Upload-Token", second)]
+        assert client.request(method, path, content=JPEG, headers=headers).status_code == 404
+    assert drop(client, token, JPEG).status_code == 201
+
+
+def test_no_answer_is_kept_or_passed_on(server):
+    client, tickets, _ = server
+    token, _ = uploads.create_ticket(tickets, "a.jpg")
+    refused, _ = uploads.create_ticket(tickets, "page.png")
+    answers = [
+        drop(client, token, JPEG),
+        drop(client, token, JPEG),
+        drop(client, refused, b"<html>"),
+        client.get("/drop"),
+    ]
+    assert [answer.status_code for answer in answers] == [201, 404, 415, 405]
+    for answer in answers:
+        assert answer.headers.get_list("cache-control") == ["no-store"]
+        assert answer.headers.get_list("referrer-policy") == ["no-referrer"]
 
 
 def test_only_one_of_many_racing_uploads_wins(server):
@@ -295,12 +336,16 @@ def test_a_request_without_a_valid_link_writes_nothing(server):
     assert logged(client, since) == []
 
 
-@pytest.mark.parametrize("method", ["GET", "HEAD", "POST", "DELETE", "OPTIONS"])
-def test_nothing_can_be_read_back(server, method):
+@pytest.mark.parametrize(
+    ("method", "way"),
+    [(method, "/upload") for method in ("GET", "HEAD", "POST", "DELETE", "OPTIONS")]
+    + [(method, "/drop") for method in ("GET", "HEAD", "PUT", "DELETE", "OPTIONS")],
+)
+def test_nothing_can_be_read_back(server, method, way):
     client, tickets, _ = server
     token, _ = uploads.create_ticket(tickets, "x.jpg")
     path = put(client, token, JPEG).json()["media_path"]
-    assert client.request(method, "/upload").status_code == 405
+    assert client.request(method, way).status_code == 405
     assert client.request(method, path).status_code == 404
 
 

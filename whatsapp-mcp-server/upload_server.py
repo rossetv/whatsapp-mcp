@@ -1,4 +1,4 @@
-"""Receives a file for send_file to send: one PUT /upload per one-time token.
+"""Receives a file for send_file to send: one POST /drop, or the older PUT /upload, per one-time token.
 
 This is the one part that anybody on the internet may reach, so it runs as a
 process of its own, best with no network and nothing of WhatsApp mounted. It
@@ -71,7 +71,8 @@ async def _receive(request: Request, partial: Path) -> tuple[bytes, int, str]:
 
 async def upload(request: Request) -> JSONResponse:
     tickets, files = request.app.state.tickets, request.app.state.files
-    token = request.headers.get("x-upload-token", "")
+    given = request.headers.getlist("x-upload-token")
+    token = given[0] if len(given) == 1 else ""
     # One answer for a wrong, used and expired token, so that it says nothing to who is guessing.
     unknown = _refuse(404, "This upload link is not valid, was used, or has expired. Create a new one.")
     name = uploads.read_ticket(tickets, token)
@@ -185,7 +186,8 @@ def create_app(tickets: Path, files: Path) -> Starlette:
         yield
         sweeper.cancel()
 
-    app = Starlette(routes=[Route("/upload", admit, methods=["PUT"])], lifespan=lifespan)
+    routes = [Route("/drop", admit, methods=["POST"]), Route("/upload", admit, methods=["PUT"])]
+    app = Starlette(routes=routes, lifespan=lifespan)
     app.state.tickets, app.state.files = tickets, files
     app.state.places = asyncio.Semaphore(64)
     return app
@@ -207,6 +209,7 @@ if __name__ == "__main__":
         ws="none",
         access_log=False,
         server_header=False,
+        headers=[("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer")],
         # Room for many uploads at once within 256 MB, with up to 128 MB of files kept in memory.
         # Above the 64 places, so that a refusal can still be said: this one only drops.
         limit_concurrency=128,
