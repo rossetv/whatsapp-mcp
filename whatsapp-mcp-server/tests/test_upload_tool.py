@@ -33,19 +33,49 @@ def test_the_tool_exists_only_when_uploads_are_set_up(tmp_path, monkeypatch):
     assert tool_names(server) == set()
 
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    for bad in ("http://example.com/upload", "https://example.com/upload'; rm -rf ~ #", "https://example.com/"):
+    for bad in (
+        "http://example.com/drop",
+        "https://example.com/drop'; rm -rf ~ #",
+        "https://example.com/upload",
+        "https://example.com/",
+        "https://example.com/drop#",
+    ):
         monkeypatch.setenv("WHATSAPP_UPLOAD_URL", bad)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="https://<host>/drop"):
             main.register_upload_tool(server)
 
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com:8443/drop")
     main.register_upload_tool(server)
     assert tool_names(server) == {"create_upload_link"}
 
 
+def test_the_link_holds_its_token_after_the_address(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
+    link = main.create_upload_link("a.png")
+    address, token = link["url"].split("#")
+    assert address == "https://example.com/drop" and uploads.read_ticket(tmp_path, token) == "a.png"
+    assert link["command"] == (
+        "sha256sum FILE; curl -sS --fail-with-body -w '\\n%{http_code}\\n' -X POST "
+        f"-H 'X-Upload-Token: {token}' --data-binary @FILE 'https://example.com/drop'"
+    )
+    assert "without the header" in link["message"]
+
+
+def test_the_link_says_which_answer_counts_and_when_to_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
+    message = main.create_upload_link("a.png")["message"]
+    assert "only when the answer is this server's JSON with media_path" in message
+    assert "a sign-in page or a redirect" in message and "whatever the status" in message
+    assert "one new link" in message
+    # One end for what this server refuses, and one for what never reached it.
+    assert message.count("stop and tell the user") == 2
+
+
 def test_the_command_carries_a_working_token_and_no_file_name(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     answer = main.create_upload_link("x'; echo owned; '.png")
     token = uploads.TOKEN.search(answer["command"].split("Token: ")[1]).group()
     assert "owned" not in answer["command"]
@@ -64,7 +94,7 @@ UPLOADED = "a" * 64
 @pytest.mark.parametrize("tool", SEND_TOOLS)
 async def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch, tool, uploads_on):
     if uploads_on:
-        monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+        monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     else:
         monkeypatch.delenv("WHATSAPP_UPLOAD_URL", raising=False)
     refusal = {"success": False, "message": whatsapp.NOWHERE}
@@ -76,7 +106,7 @@ async def test_a_file_that_is_gone_is_to_be_uploaded_again(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("tool", SEND_TOOLS)
 async def test_the_answer_for_an_uploads_path_is_the_same_whether_or_not_the_file_is_there(tmp_path, monkeypatch, tool):
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     path = tmp_path / UPLOADED / "here.ogg"
     path.parent.mkdir()
     path.write_bytes(b"OggS")
@@ -89,7 +119,7 @@ async def test_the_answer_for_an_uploads_path_is_the_same_whether_or_not_the_fil
 
 @pytest.mark.parametrize("tool", SEND_TOOLS)
 async def test_only_a_missing_upload_is_to_be_uploaded_again(tmp_path, monkeypatch, tool):
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     refusal = {"success": False, "message": whatsapp.NOWHERE}
     monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: Answer(refusal))
     assert "create_upload_link" not in (await tool("123", str(tmp_path / "gone.ogg")))["message"]
@@ -102,7 +132,7 @@ async def test_only_a_missing_upload_is_to_be_uploaded_again(tmp_path, monkeypat
 
 
 async def test_a_refused_converted_copy_is_not_to_be_uploaded_again(tmp_path, monkeypatch):
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     path = tmp_path / UPLOADED / "here.mp3"
     path.parent.mkdir()
     path.write_bytes(b"mp3")
@@ -124,9 +154,9 @@ def test_the_command_uploads_a_file_with_brackets_in_its_name_and_prints_its_dig
     received = []
 
     class Receiver(BaseHTTPRequestHandler):
-        def do_PUT(self):
-            received.append(self.rfile.read(int(self.headers["Content-Length"])))
-            self.send_response(201)
+        def do_POST(self):
+            received.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(201 if len(received) == 1 else 404)
             self.end_headers()
 
         def log_message(self, *args):
@@ -135,24 +165,30 @@ def test_the_command_uploads_a_file_with_brackets_in_its_name_and_prints_its_dig
     server = HTTPServer(("127.0.0.1", 0), Receiver)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     file = tmp_path / "scan [1] {a,b}.jpg"
     file.write_bytes(b"picture")
     command = main.create_upload_link("a.jpg")["command"]
     command = command.replace("https://example.com", f"http://127.0.0.1:{server.server_port}")
     try:
-        done = subprocess.run(
-            command.replace("FILE", shlex.quote(str(file))), shell=True, capture_output=True, text=True, timeout=20
+        done, refused = (
+            subprocess.run(
+                command.replace("FILE", shlex.quote(str(file))), shell=True, capture_output=True, text=True, timeout=20
+            )
+            for _ in range(2)
         )
     finally:
         server.shutdown()
         server.server_close()
-    assert received == [b"picture"], done.stderr
+    assert received == [("/drop", b"picture")] * 2, done.stderr
+    # An unattended run goes by the exit code.
+    assert (done.returncode, refused.returncode) == (0, 22)
+    assert (done.stdout.splitlines()[-1], refused.stdout.splitlines()[-1]) == ("201", "404")
     assert hashlib.sha256(b"picture").hexdigest() in done.stdout
 
 
 def test_the_link_says_how_long_the_file_is_kept(tmp_path, monkeypatch):
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     assert "deleted after 25 minutes" in main.create_upload_link("a.png")["message"]

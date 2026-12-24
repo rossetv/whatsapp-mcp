@@ -14,7 +14,7 @@ You need this only if you [serve over HTTP](configuration.md#serve-over-http). I
 
 | Variable | Set it on | Example |
 |---|---|---|
-| `WHATSAPP_UPLOAD_URL` | MCP server | `https://whatsapp.example.com/upload` |
+| `WHATSAPP_UPLOAD_URL` | MCP server | `https://whatsapp.example.com/drop` |
 | `WHATSAPP_UPLOAD_TICKETS` | MCP server, upload server | `/tickets` |
 | `WHATSAPP_UPLOAD_FILES` | upload server | `/uploads` |
 | `WHATSAPP_UPLOAD_SOCKET` | upload server | `/sock/upload.sock` |
@@ -27,7 +27,7 @@ cd whatsapp-mcp-server
 uv run upload_server.py
 ```
 
-**4. Point your HTTPS proxy** at the socket, for `PUT /upload` and nothing else.
+**4. Point your HTTPS proxy** at the socket, for `POST /drop` and nothing else. Do not let it log the `X-Upload-Token` header.
 
 ## Keep it safe
 

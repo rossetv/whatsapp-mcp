@@ -592,7 +592,7 @@ def create_upload_link(filename: str) -> dict[str, Any]:
         filename: The file's name with its extension, as the recipient should see it
 
     Returns:
-        A dictionary with success, the command to run, when it expires, and what is accepted
+        A dictionary with success, the link, the command to run, when it expires, and what is accepted
     """
     try:
         token, expires = uploads.create_ticket(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), filename)
@@ -603,7 +603,11 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     url = os.environ["WHATSAPP_UPLOAD_URL"]
     return {
         "success": True,
-        "command": f"sha256sum FILE; curl -g -sS --fail-with-body -T FILE -H 'X-Upload-Token: {token}' '{url}'",
+        "url": f"{url}#{token}",
+        "command": (
+            "sha256sum FILE; curl -sS --fail-with-body -w '\\n%{http_code}\\n' -X POST "
+            f"-H 'X-Upload-Token: {token}' --data-binary @FILE '{url}'"
+        ),
         "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
         "message": (
             "Replace FILE in both places with the file's path, quoted, and run the command once. Pass send_file "
@@ -612,7 +616,13 @@ def create_upload_link(filename: str) -> dict[str, Any]:
             f"One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after "
             f"{uploads.KEEP_SECONDS // 60} minutes. If the "
             "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
-            "Additional allowed domains."
+            "Additional allowed domains. What follows # in the url is the token. It goes in the header, "
+            "as in the command: the address alone, without the header, is refused. "
+            "The file is there only when the answer is this server's JSON with media_path; the last line is the "
+            "HTTP status. JSON with an error says what to do next: do it once, such as making one new link, and "
+            "if that fails too, stop and tell the user. Any other answer, such as a sign-in page or a redirect, "
+            "came from something in front of this server, whatever the status: run the command once more at most, "
+            "then stop and tell the user."
         ),
     }
 
@@ -623,8 +633,8 @@ def register_upload_tool(server: FastMCP) -> None:
     if not url:
         return
     # The address goes into a shell command.
-    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?/upload", url):
-        raise ValueError(f"Invalid WHATSAPP_UPLOAD_URL={url!r}; it must be https://<host>/upload")
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?/drop", url):
+        raise ValueError(f"Invalid WHATSAPP_UPLOAD_URL={url!r}; it must be https://<host>/drop")
     if not os.path.isdir(os.getenv("WHATSAPP_UPLOAD_TICKETS", "")):
         raise ValueError("WHATSAPP_UPLOAD_TICKETS must be a folder when WHATSAPP_UPLOAD_URL is set")
     # One at a time, since making a link counts and clears the others.
