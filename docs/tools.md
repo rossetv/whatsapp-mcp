@@ -66,7 +66,7 @@ A file goes from one of your apps to another without passing through the AI, whi
 - A no, or closing the question, sends nothing and deletes the waiting file. No answer sends nothing either.
 - A client that cannot show the question sends nothing. It needs MCP protocol `2026-07-28` or later, with form elicitation, so a run with nobody there cannot send.
 
-A file waits 15 minutes from when its link is made. An answer counts for 5 minutes, and never in the last 2 minutes of the file's time; your client may close the question sooner. Once a send is tried, the file is deleted, however it went. One file for each question, of the [types and size uploads take](uploads.md); at most 6 wait at once. A message too long for the whole question to fit in 4,000 characters is refused.
+A file waits 15 minutes from when its link is made. An answer counts for 5 minutes, and never in the last 2 minutes of the file's time; your client may close the question sooner. Once a send is tried, the file is deleted, however it went. One file for each question, of the [types and size uploads take](uploads.md); at most 6 wait at once. A message too long for the whole question to fit in 4,000 characters, where an emoji counts as two or more, is refused.
 
 If the answer is `unclear`, the file **may have been sent**. Look in the chat first, and do not send it again without looking. The same holds for an unclear copy: look in the other app.
 

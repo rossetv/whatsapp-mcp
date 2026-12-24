@@ -274,6 +274,13 @@ async def test_a_message_too_long_to_be_shown_whole_is_refused(server, dirs, bri
     assert "too long" in done["message"] and waits(dirs, file_id)
 
 
+async def test_the_length_limit_counts_utf_16_units(server, dirs, bridge):
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER, "message": "\U0001f600" * 2000})
+    assert "too long" in done["message"] and waits(dirs, file_id)
+
+
 @pytest.mark.parametrize(
     "options",
     [{"mode": "legacy"}, {"elicitation_callback": None}],

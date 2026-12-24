@@ -216,7 +216,8 @@ def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple
         f"WhatsApp: Send to {who} on WhatsApp the file ‘{_shown(file.name)}’ "
         f"({_KINDS[file.content_type]}, {_size(file.size)}, {_source(file, asked)})? Submit sends it. {said}"
     )
-    if len(words) > _MOST_CHARACTERS:
+    # UTF-16 units: an app that counts those would cut the end of a longer question, unseen.
+    if len(words.encode("utf-16-le")) // 2 > _MOST_CHARACTERS:
         raise _RefusedError(
             "The message is too long to be shown whole in the question, so nothing was sent. Shorten it, or send "
             "the text on its own with send_message."
