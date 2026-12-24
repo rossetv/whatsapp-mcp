@@ -176,7 +176,7 @@ async def test_media_is_fetched_one_at_a_time(server, stalled_download):
 
 
 def test_no_tool_runs_on_the_event_loop(tmp_path, monkeypatch):
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/upload")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
     uploads = FastMCP("test")
     main.register_upload_tool(uploads)

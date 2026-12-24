@@ -65,10 +65,6 @@ def no_old_tickets(request):
             path.unlink()
 
 
-def put(client, token, body):
-    return client.put("/upload", content=body, headers={"X-Upload-Token": token})
-
-
 def drop(client, token, body):
     return client.post("/drop", content=body, headers={"X-Upload-Token": token})
 
@@ -93,7 +89,7 @@ def begin(client, token, length=99999):
     connection = socket.socket(socket.AF_UNIX)
     connection.settimeout(5)
     connection.connect(client.socket_path)
-    head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: {length}\r\n\r\n"
+    head = f"POST /drop HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: {length}\r\n\r\n"
     connection.sendall(head.encode() + JPEG)
     return connection
 
@@ -103,8 +99,8 @@ def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
     token, _ = uploads.create_ticket(tickets, "Kissel brick.jpg")
 
     since = client.log.read_text()
-    first = put(client, token, JPEG)
-    again = put(client, token, b"\xff\xd8\xffother")
+    first = drop(client, token, JPEG)
+    again = drop(client, token, b"\xff\xd8\xffother")
 
     path = Path(first.json()["media_path"])
     assert (first.status_code, again.status_code) == (201, 404)
@@ -116,24 +112,20 @@ def test_a_file_arrives_once_under_the_name_on_its_ticket(server):
     assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: accepted, {len(JPEG)} bytes"]
 
 
-@pytest.mark.parametrize(("way", "other"), [(drop, put), (put, drop), (drop, drop)])
-def test_a_link_works_once_whichever_way_the_file_comes(server, way, other):
+@pytest.mark.parametrize(("method", "path"), [("PUT", "/upload"), ("POST", "/drop/"), ("POST", "/anything")])
+def test_a_file_is_taken_at_one_path_only(server, method, path):
     client, tickets, _ = server
     token, _ = uploads.create_ticket(tickets, "a.jpg")
-    since = client.log.read_text()
-    first, again, unknown = way(client, token, JPEG), other(client, token, JPEG), other(client, "A" * 43, JPEG)
-    assert (first.status_code, first.json()["sha256"]) == (201, hashlib.sha256(JPEG).hexdigest())
-    assert (again.status_code, again.content) == (unknown.status_code, unknown.content) == (404, unknown.content)
-    assert logged(client, since) == [f"upload {uploads.ticket_id(token)[:12]}: accepted, {len(JPEG)} bytes"]
+    assert client.request(method, path, content=JPEG, headers={"X-Upload-Token": token}).status_code == 404
+    assert drop(client, token, JPEG).status_code == 201
 
 
-@pytest.mark.parametrize(("method", "path"), [("POST", "/drop"), ("PUT", "/upload")])
-def test_two_tokens_are_as_good_as_none_and_spend_nothing(server, method, path):
+def test_two_tokens_are_as_good_as_none_and_spend_nothing(server):
     client, tickets, _ = server
     token, _ = uploads.create_ticket(tickets, "a.jpg")
     for second in (token, "A" * 43):
         headers = [("X-Upload-Token", token), ("X-Upload-Token", second)]
-        assert client.request(method, path, content=JPEG, headers=headers).status_code == 404
+        assert client.post("/drop", content=JPEG, headers=headers).status_code == 404
     assert drop(client, token, JPEG).status_code == 201
 
 
@@ -157,7 +149,7 @@ def test_only_one_of_many_racing_uploads_wins(server):
     client, tickets, files = server
     token, _ = uploads.create_ticket(tickets, "race.png")
     codes = []
-    threads = [threading.Thread(target=lambda: codes.append(put(client, token, PNG).status_code)) for _ in range(8)]
+    threads = [threading.Thread(target=lambda: codes.append(drop(client, token, PNG).status_code)) for _ in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -169,7 +161,7 @@ def test_only_one_of_many_racing_uploads_wins(server):
 def test_a_wrong_token_stores_nothing(server, token):
     client, _, files = server
     before = stored(files)
-    assert put(client, token, JPEG).status_code == 404
+    assert drop(client, token, JPEG).status_code == 404
     assert stored(files) == before
 
 
@@ -178,7 +170,7 @@ def test_an_expired_ticket_is_refused_like_an_unknown_one(server):
     token, _ = uploads.create_ticket(tickets, "late.jpg")
     ticket = tickets / f"{uploads.ticket_id(token)}.json"
     ticket.write_text(json.dumps({"name": "late.jpg", "expires": time.time() - 1}))
-    late, unknown = put(client, token, JPEG), put(client, "A" * 43, JPEG)
+    late, unknown = drop(client, token, JPEG), drop(client, "A" * 43, JPEG)
     assert (late.status_code, late.content) == (unknown.status_code, unknown.content)
 
 
@@ -198,11 +190,11 @@ def test_a_refused_file_leaves_nothing_and_spends_the_ticket(server, name, body,
     before = stored(files)
     token, _ = uploads.create_ticket(tickets, name)
     since = client.log.read_text()
-    assert put(client, token, body).status_code == status
+    assert drop(client, token, body).status_code == status
     assert stored(files) == before
     [line] = logged(client, since)
     assert line.startswith(f"upload {uploads.ticket_id(token)[:12]}: {outcome}")
-    assert put(client, token, JPEG).status_code == 404
+    assert drop(client, token, JPEG).status_code == 404
 
 
 def test_an_upload_that_breaks_off_leaves_nothing(server):
@@ -230,11 +222,11 @@ def test_another_upload_gets_in_while_many_are_in_progress(server):
             connection = socket.socket(socket.AF_UNIX)
             in_progress.append(connection)
             connection.connect(client.socket_path)
-            head = f"PUT /upload HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
+            head = f"POST /drop HTTP/1.1\r\nHost: x\r\nX-Upload-Token: {token}\r\nContent-Length: 99999\r\n\r\n"
             connection.sendall(head.encode() + JPEG)
         wait_for(lambda: len(stored(files)) == len(before) + len(in_progress))
         token, _ = uploads.create_ticket(tickets, "another.jpg")
-        assert put(client, token, JPEG).status_code == 201
+        assert drop(client, token, JPEG).status_code == 201
     finally:
         for connection in in_progress:
             connection.close()
@@ -253,12 +245,12 @@ def test_an_upload_too_many_is_turned_away_and_keeps_its_link(server):
             for path in tickets.glob("*.json"):
                 path.unlink()  # or the limit on open links is what gets tried
         token, _ = uploads.create_ticket(tickets, "one-more.jpg")
-        assert put(client, token, JPEG).status_code == 503
+        assert drop(client, token, JPEG).status_code == 503
     finally:
         for connection in in_progress:
             connection.close()
     wait_for(lambda: len(stored(files)) == len(before))
-    assert put(client, token, JPEG).status_code == 201
+    assert drop(client, token, JPEG).status_code == 201
 
 
 def test_a_refusal_waits_for_the_sender_to_hear_it_but_not_for_the_whole_file(server):
@@ -298,7 +290,7 @@ async def test_an_upload_that_stalls_is_given_up(tmp_path, monkeypatch, capsys):
 
     transport = httpx.ASGITransport(app=upload_server.create_app(tickets, files))
     async with httpx.AsyncClient(transport=transport, base_url="http://upload") as client:
-        answer = await client.put("/upload", content=stalled(), headers={"X-Upload-Token": token})
+        answer = await client.post("/drop", content=stalled(), headers={"X-Upload-Token": token})
     assert answer.status_code == 408
     assert stored(files) == []
     assert f"cut off or timed out, {len(JPEG)} bytes" in capsys.readouterr().err
@@ -317,7 +309,7 @@ async def test_no_room_for_a_file_is_logged(tmp_path, monkeypatch, capsys, faili
     transport = httpx.ASGITransport(app=upload_server.create_app(tickets, files))
     async with httpx.AsyncClient(transport=transport, base_url="http://upload") as client:
         monkeypatch.setattr(Path if failing == "mkdir" else os, failing, full)
-        answer = await client.put("/upload", content=JPEG, headers={"X-Upload-Token": token})
+        answer = await client.post("/drop", content=JPEG, headers={"X-Upload-Token": token})
         monkeypatch.undo()
     assert answer.status_code == 507
     assert capsys.readouterr().err == f"upload {uploads.ticket_id(token)[:12]}: no space, 0 bytes\n"
@@ -326,8 +318,8 @@ async def test_no_room_for_a_file_is_logged(tmp_path, monkeypatch, capsys, faili
 def test_a_request_without_a_valid_link_writes_nothing(server):
     client, _, _ = server
     since = client.log.read_text()
-    put(client, "A" * 43, JPEG)
-    client.get("/upload")
+    drop(client, "A" * 43, JPEG)
+    client.get("/drop")
     with socket.socket(socket.AF_UNIX) as connection:
         connection.connect(client.socket_path)
         connection.sendall(b"not a request\r\n\r\n")
@@ -336,16 +328,12 @@ def test_a_request_without_a_valid_link_writes_nothing(server):
     assert logged(client, since) == []
 
 
-@pytest.mark.parametrize(
-    ("method", "way"),
-    [(method, "/upload") for method in ("GET", "HEAD", "POST", "DELETE", "OPTIONS")]
-    + [(method, "/drop") for method in ("GET", "HEAD", "PUT", "DELETE", "OPTIONS")],
-)
-def test_nothing_can_be_read_back(server, method, way):
+@pytest.mark.parametrize("method", ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"])
+def test_nothing_can_be_read_back(server, method):
     client, tickets, _ = server
     token, _ = uploads.create_ticket(tickets, "x.jpg")
-    path = put(client, token, JPEG).json()["media_path"]
-    assert client.request(method, way).status_code == 405
+    path = drop(client, token, JPEG).json()["media_path"]
+    assert client.request(method, "/drop").status_code == 405
     assert client.request(method, path).status_code == 404
 
 
@@ -477,12 +465,12 @@ def test_a_restart_keeps_an_accepted_file_and_its_link_stays_used(tmp_path):
     address = Path("/tmp") / f"wa-re-{os.getpid()}.sock"
     token, _ = uploads.create_ticket(tickets, "a.jpg")
     with running(tickets, files, address, tmp_path / "log") as client:
-        accepted = Path(put(client, token, JPEG).json()["media_path"])
+        accepted = Path(drop(client, token, JPEG).json()["media_path"])
     (address / "inner").mkdir(parents=True)
     (address / "inner" / "link").symlink_to(outside)
 
     with running(tickets, files, address, tmp_path / "log") as client:
-        assert put(client, token, JPEG).status_code == 404
+        assert drop(client, token, JPEG).status_code == 404
     # The file outlives its link, and the start must not go by the link.
     (tickets / f"{uploads.ticket_id(token)}.json").unlink()
     with running(tickets, files, address, tmp_path / "log"):
@@ -498,7 +486,7 @@ def test_a_ticket_that_cannot_be_read_does_not_stop_the_start(tmp_path):
     (tickets / f"{'a' * 64}.json").write_text("{")
     with running(tickets, files, Path("/tmp") / f"wa-br-{os.getpid()}.sock", tmp_path / "log") as client:
         token, _ = uploads.create_ticket(tickets, "a.jpg")
-        assert put(client, token, JPEG).status_code == 201
+        assert drop(client, token, JPEG).status_code == 201
 
 
 def test_a_folder_dated_a_little_ahead_stays_and_its_link_stays_used(tmp_path):
@@ -512,7 +500,7 @@ def test_a_folder_dated_a_little_ahead_stays_and_its_link_stays_used(tmp_path):
     ahead = time.time() + 5
     os.utime(used, (ahead, ahead))
     with running(tickets, files, Path("/tmp") / f"wa-ah-{os.getpid()}.sock", tmp_path / "log") as client:
-        assert put(client, token, JPEG).status_code == 404
+        assert drop(client, token, JPEG).status_code == 404
     assert used.is_dir()
 
 

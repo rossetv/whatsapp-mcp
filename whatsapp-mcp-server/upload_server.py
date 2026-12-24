@@ -1,4 +1,4 @@
-"""Receives a file for send_file to send: one POST /drop, or the older PUT /upload, per one-time token.
+"""Receives a file for send_file to send: one POST /drop per one-time token.
 
 This is the one part that anybody on the internet may reach, so it runs as a
 process of its own, best with no network and nothing of WhatsApp mounted. It
@@ -186,8 +186,8 @@ def create_app(tickets: Path, files: Path) -> Starlette:
         yield
         sweeper.cancel()
 
-    routes = [Route("/drop", admit, methods=["POST"]), Route("/upload", admit, methods=["PUT"])]
-    app = Starlette(routes=routes, lifespan=lifespan)
+    app = Starlette(routes=[Route("/drop", admit, methods=["POST"])], lifespan=lifespan)
+    app.router.redirect_slashes = False
     app.state.tickets, app.state.files = tickets, files
     app.state.places = asyncio.Semaphore(64)
     return app

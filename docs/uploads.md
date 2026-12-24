@@ -29,8 +29,6 @@ uv run upload_server.py
 
 **4. Point your HTTPS proxy** at the socket, for `POST /drop` and nothing else. Do not let it log the `X-Upload-Token` header.
 
-An address that ends in `/upload` still works as before, with `PUT`. The server takes both, so to change, first open `/drop` in the proxy, then change `WHATSAPP_UPLOAD_URL`.
-
 ## Keep it safe
 
 > [!CAUTION]

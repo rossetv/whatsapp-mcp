@@ -88,7 +88,7 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_BRIDGE_TOKEN` | generated next to `WHATSMEOW_DB_PATH` as `.bridge-token` | Bearer token required for bridge REST calls |
 | `WHATSAPP_HUB_URL` | `http://localhost:8767/ui/whatsapp` | AutoHub status/pairing page opened by macOS bridge notifications |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Path-list of directories allowed for outbound media files |
-| `WHATSAPP_UPLOAD_URL` | unset (no `create_upload_link`) | MCP server: public address of `upload_server.py`, `https://<host>/drop`; one that ends in `/upload` hands out the older `PUT` command |
+| `WHATSAPP_UPLOAD_URL` | unset (no `create_upload_link`) | MCP server: public `https://<host>/drop` address of `upload_server.py` |
 | `WHATSAPP_UPLOAD_TICKETS` | unset | MCP server and upload server: folder for one-time tickets |
 | `WHATSAPP_UPLOAD_FILES` | unset | Upload server: folder for received files; must be in `WHATSAPP_MEDIA_ROOTS` at the same path. Used for nothing else (never the outbox): uploads are deleted after 25 minutes; on a mount of its own everything else in it too, elsewhere only entries named like uploads (64 hex digits) |
 | `WHATSAPP_UPLOAD_SOCKET` | unset | Upload server: unix socket to listen on, a file ending in `.sock` |
