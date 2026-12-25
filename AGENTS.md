@@ -24,6 +24,7 @@ whatsapp-mcp/
 │   └── store/              # SQLite (whatsapp.db, messages.db) + media — gitignored
 ├── whatsapp-mcp-server/    # Python MCP server — exposes tools to AI clients
 │   ├── main.py             # Tool definitions (mcp 2.x, MCPServer)
+│   ├── access.py           # Checks the Cloudflare Access pass of HTTP requests
 │   ├── whatsapp.py         # DB queries + bridge HTTP client
 │   ├── uploads.py          # One-time upload tickets, accepted file types
 │   ├── handover.py         # Copies a file to another app by its one-time link
@@ -103,6 +104,7 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_MCP_TRANSPORT` | `stdio` | MCP transport to serve clients: `stdio`, `http`, or `sse` |
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Bind address for the `http`/`sse` transports |
 | `WHATSAPP_MCP_PORT` | `8000` | Port for the `http`/`sse` transports |
+| `WHATSAPP_ACCESS_TEAM`, `WHATSAPP_ACCESS_AUDIENCE`, `WHATSAPP_ACCESS_OWNERS_FILE` | unset (no check) | MCP server, `http`/`sse`: require a Cloudflare Access pass for an owner; all three or none, and a blank one stops the server |
 | `WEBHOOK_URL` | `http://localhost:8769/whatsapp/webhook` | Outgoing webhook for incoming messages (empty falls back to this default) |
 | `WEBHOOK_ENABLED` | `true` | Set to `false` to disable outbound webhooks entirely |
 | `WHATSAPP_AUTO_DOWNLOAD_MEDIA` | `true` | Automatically download incoming media, including webhook image bytes. `false` keeps webhook metadata/text without `mediaBase64` and leaves downloads to `/api/download` (`download_media`); delayed downloads may fail after media expires. Status messages are stored but never auto-downloaded or forwarded |

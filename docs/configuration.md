@@ -74,7 +74,21 @@ WHATSAPP_MCP_TRANSPORT=http uv run main.py    # http://127.0.0.1:8000/mcp
 You can restart it while clients are connected: over `http` it keeps no sessions. `sse` serves older clients, at `/sse`.
 
 > [!CAUTION]
-> The server has no login. Whoever reaches it can read and send your messages, so put a proxy that asks for a login in front of it before you change `WHATSAPP_MCP_HOST`.
+> Without the [Access check](#check-cloudflare-access) the server has no login. Whoever reaches it can read and send your messages, so set the check, or put a proxy that asks for a login in front of it, before you change `WHATSAPP_MCP_HOST`.
+
+### Check Cloudflare Access
+
+Behind Cloudflare Access, the server can check the login itself. Set all three:
+
+| Variable | What it holds |
+|---|---|
+| `WHATSAPP_ACCESS_TEAM` | Your team's host name, such as `yourteam.cloudflareaccess.com` |
+| `WHATSAPP_ACCESS_AUDIENCE` | The application's Audience (AUD) tag |
+| `WHATSAPP_ACCESS_OWNERS_FILE` | A file of the email addresses to let in, one a line. Changes apply at once; empty or missing lets in nobody |
+
+Each request over `http` or `sse` then needs a `Cf-Access-Jwt-Assertion` header that your team signed for this application, unexpired and for one of those addresses. Anything else gets 401, and the log says why. With any of the three present, even blank, the server does not start until all three hold a value. `stdio` ignores them.
+
+The server fetches your team's keys from `https://<team>/cdn-cgi/access/certs`, through `HTTPS_PROXY` if set.
 
 ## Voice notes
 

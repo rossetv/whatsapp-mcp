@@ -18,6 +18,7 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import Field
 
+import access
 import handed
 import handover
 import media_preview
@@ -965,14 +966,15 @@ def register_handover_tools(server: MCPServer) -> None:
 _KEEP_ALIVE_SECONDS = 20 * 60
 
 
-async def _serve_http(host: str, port: int) -> None:
+async def _serve_http(host: str, port: int, check: access.AccessCheck | None = None) -> None:
     """Serve http as mcp.run does, which has no setting for how long an idle connection is kept."""
+    # No sessions: a client may keep an id that this server no longer has. Not json_response either: the pings
+    # of an event stream are what keeps a proxy from giving up on a slow tool.
+    # The app's own `host` stays at its default, which admits only localhost Host and Origin headers: a proxy in
+    # front has to send one, whatever address is listened on.
+    app = mcp.streamable_http_app(stateless_http=True)
     config = uvicorn.Config(
-        # No sessions: a client may keep an id that this server no longer has. Not json_response either: the pings
-        # of an event stream are what keeps a proxy from giving up on a slow tool.
-        # The app's own `host` stays at its default, which admits only localhost Host and Origin headers: a proxy in
-        # front has to send one, whatever address is listened on.
-        mcp.streamable_http_app(stateless_http=True),
+        access.guarded(app, check) if check else app,
         host=host,
         port=port,
         log_level=mcp.settings.log_level.lower(),
@@ -1003,9 +1005,11 @@ if __name__ == "__main__":
         if transport != "stdio":
             host = resolve_host(os.getenv("WHATSAPP_MCP_HOST"))
             port = resolve_port(os.getenv("WHATSAPP_MCP_PORT"))
+            check = access.from_env(os.environ)
             # stdout is reserved for the protocol on stdio; log startup to stderr.
             print(
-                f"WhatsApp MCP server listening on {host}:{port} via {transport}",
+                f"WhatsApp MCP server listening on {host}:{port} via {transport}"
+                + (", checking the Access pass of each request" if check else ""),
                 file=sys.stderr,
             )
     except ValueError as exc:
@@ -1014,9 +1018,10 @@ if __name__ == "__main__":
     if transport == "stdio":
         install_stdio_parent_watchdog("WHATSAPP_PARENT_WATCHDOG_S", parent_pid=parent_pid)
     if transport == "streamable-http":
-        anyio.run(_serve_http, host, port)
+        anyio.run(_serve_http, host, port, check)
     elif transport == "sse":
         # Not mcp.run: it would pick the Host check from the listening address.
-        uvicorn.run(mcp.sse_app(), host=host, port=port, log_level=mcp.settings.log_level.lower())
+        app = access.guarded(mcp.sse_app(), check) if check else mcp.sse_app()
+        uvicorn.run(app, host=host, port=port, log_level=mcp.settings.log_level.lower())
     else:
         mcp.run()

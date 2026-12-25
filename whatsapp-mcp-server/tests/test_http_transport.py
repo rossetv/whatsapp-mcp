@@ -202,6 +202,61 @@ async def test_media_is_fetched_one_at_a_time(server, stalled_download):
     assert stalled_download.most_downloads_at_once == 1
 
 
+def _free_port() -> int:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return free.getsockname()[1]
+
+
+async def _listening(port: int) -> None:
+    for _ in range(150):
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                return
+        await asyncio.sleep(0.1)
+    raise AssertionError("the server did not start")
+
+
+@pytest.mark.parametrize("transport", ["http", "sse"])
+async def test_a_server_with_the_check_set_refuses_a_call_without_a_pass(tmp_path, transport):
+    port = _free_port()
+    env = {
+        **os.environ,
+        "WHATSAPP_MCP_TRANSPORT": transport,
+        "WHATSAPP_MCP_HOST": "127.0.0.1",
+        "WHATSAPP_MCP_PORT": str(port),
+        "WHATSAPP_DB_PATH": str(tmp_path / "messages.db"),
+        "WHATSAPP_ACCESS_TEAM": "team.example.com",
+        "WHATSAPP_ACCESS_AUDIENCE": "audience-for-the-test",
+        "WHATSAPP_ACCESS_OWNERS_FILE": str(tmp_path / "owners"),
+    }
+    process = subprocess.Popen([sys.executable, "main.py"], cwd=Path(__file__).parent.parent, env=env)
+    try:
+        await _listening(port)
+        async with httpx.AsyncClient() as client:
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            path = "mcp" if transport == "http" else "sse"
+            method = "POST" if transport == "http" else "GET"
+            response = await client.request(method, f"http://127.0.0.1:{port}/{path}", json=body, headers=HEADERS)
+        assert response.status_code == 401
+    finally:
+        process.terminate()
+        process.wait(10)
+
+
+async def test_a_good_pass_is_served_by_the_real_app():
+    port = _free_port()
+    running = asyncio.create_task(main._serve_http("127.0.0.1", port, lambda token: token == "good"))
+    try:
+        await _listening(port)
+        async with httpx.AsyncClient(headers={"Cf-Access-Jwt-Assertion": "good"}) as client:
+            tools = (await _call(client, f"http://127.0.0.1:{port}/mcp", 1, "tools/list"))["tools"]
+        assert "list_chats" in {tool["name"] for tool in tools}
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+
 def test_no_tool_runs_on_the_event_loop(tmp_path, monkeypatch):
     monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.com/drop")
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
