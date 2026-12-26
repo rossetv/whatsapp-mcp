@@ -281,6 +281,20 @@ async def test_bound_size_a_body_of_no_stated_length_is_refused(here):
     assert answer.status_code == 411 and list(files.iterdir()) == []
 
 
+@pytest.mark.parametrize("announced", [True, False], ids=["another size", "no size"])
+async def test_bound_size_a_wrong_length_uses_up_a_try(here, announced):
+    client, tickets, _ = here
+    token = link(tickets, "a.jpg")
+
+    async def chunks():
+        yield JPEG
+
+    for _ in range(upload_server.MAX_TRIES):
+        answer = await drop(client, token, JPEG + b"x" if announced else chunks())
+        assert answer.status_code == (422 if announced else 411)
+    assert (await drop(client, token, JPEG)).status_code == 429
+
+
 async def test_bound_file_another_file_of_the_same_size_is_refused_unopened(here, monkeypatch):
     client, tickets, files = here
     token = link(tickets, "a.pdf", b"%PDF-mine")
@@ -305,12 +319,6 @@ def test_a_link_is_made_only_for_a_whole_and_possible_file(tmp_path, size, diges
     with pytest.raises(uploads.UploadError):
         uploads.create_ticket(tmp_path, "a.jpg", size, digest)
     assert not list(tmp_path.iterdir())
-
-
-def test_a_link_made_without_size_and_hash_takes_nothing(server):
-    client, tickets, _ = server
-    token, _ = uploads.create_ticket(tickets, "a.jpg")
-    assert drop(client, token, JPEG).status_code == 404
 
 
 async def test_five_tries_and_then_the_link_takes_nothing_more(here):
@@ -497,7 +505,7 @@ def test_the_name_loses_paths_and_disguises(given, cleaned):
 @pytest.mark.parametrize("name", ["run.exe", "a.sh", "a.html", "a.svg", "a.zip", "a.docm", "a.webp", "jpg", ""])
 def test_a_kind_that_is_not_listed_gets_no_ticket(tmp_path, name):
     with pytest.raises(uploads.UploadError):
-        uploads.create_ticket(tmp_path, name)
+        uploads.create_ticket(tmp_path, name, 1, "a" * 64)
     assert not list(tmp_path.iterdir())
 
 
@@ -519,14 +527,17 @@ def test_only_an_ogg_that_is_opus_is_taken():
 
 
 def test_open_tickets_are_limited_and_make_room_when_they_expire(tmp_path):
+    def make():
+        uploads.create_ticket(tmp_path, "a.png", 1, "a" * 64)
+
     for _ in range(uploads.MAX_LIVE_TICKETS):
-        uploads.create_ticket(tmp_path, "a.png")
+        make()
     with pytest.raises(uploads.UploadError):
-        uploads.create_ticket(tmp_path, "a.png")
+        make()
     age(*tmp_path.iterdir(), seconds=uploads.PUBLIC_SECONDS + 1)
-    uploads.create_ticket(tmp_path, "a.png")
+    make()
     age(*tmp_path.iterdir(), seconds=uploads.KEEP_SECONDS + 1)
-    uploads.create_ticket(tmp_path, "a.png")
+    make()
     assert len(list(tmp_path.iterdir())) == 1
 
 
@@ -861,7 +872,8 @@ async def test_reading_stops_once_more_came_than_was_announced(tmp_path, monkeyp
     async with app_on(tickets, files, send) as client:
         answer = await client.post("/drop", content=body(), headers=given)
 
-    assert (answer.status_code, answer.json()["error"]) == (422, "wrong_size")
+    assert answer.status_code == 422
+    assert answer.json()["error"] == ("More came than the length that was announced." if send else "wrong_size")
     assert len(read) == 2 and stored(files) == []
 
 

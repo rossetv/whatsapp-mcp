@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import anyio
 import pytest
 
+import handover
 import main
 import media_preview
 import transcription
@@ -131,6 +132,50 @@ def test_the_bridges_refusal_reaches_a_copy_to_another_app(store, monkeypatch):
         whatsapp.media_for_handover("m1", CHAT)
 
 
+def copy_to_app(monkeypatch, path, result):
+    """Copy a chat file that was on the disk already to another app, which answers with result."""
+    media = whatsapp.Media(str(path), "a.pdf", "document", False, None)
+    monkeypatch.setattr(main, "media_for_handover", lambda *_: media)
+    monkeypatch.setattr(main.handover, "split_link", lambda *_: ("prefix", "code"))
+    monkeypatch.setattr(main.handover, "copy_file", lambda *_: handover.Outcome(result, "answer"))
+    return main.copy_media_to_app("m1", CHAT, "link")
+
+
+@pytest.mark.parametrize(
+    ("result", "minutes", "stays"),
+    [("taken", "15", False), ("unclear", "15", True), ("refused", "15", True), ("taken", "", True)],
+    ids=["taken", "unclear", "refused", "no setting"],
+)
+def test_a_chat_file_goes_once_another_app_took_it(store, monkeypatch, result, minutes, stays):
+    monkeypatch.setenv("WHATSAPP_MEDIA_KEEP_MINUTES", minutes)
+    path = chat_file(store, "a.pdf")
+
+    copy_to_app(monkeypatch, path, result)
+
+    assert path.exists() is stays
+
+
+async def test_a_copy_leaves_the_file_that_is_being_transcribed(store, monkeypatch):
+    path = chat_file(store, "audio.ogg")
+    bridge_saves(monkeypatch, path, written=False)
+    monkeypatch.setattr(transcription, "stored_transcript", lambda *_: None)
+    seen = []
+
+    def transcribe(*_):
+        copy_to_app(monkeypatch, path, "taken")
+        seen.append(path.exists())
+        return {"success": True}
+
+    monkeypatch.setattr(main, "_transcribe_audio", transcribe)
+
+    await main.transcribe_audio("m1", CHAT)
+    assert seen == [True]
+
+    # Nothing reads it any more.
+    copy_to_app(monkeypatch, path, "taken")
+    assert not path.exists()
+
+
 def test_the_sweep_takes_old_chat_files_and_nothing_else(store, tmp_path):
     old, young = chat_file(store, "old.jpg", age=16 * 60), chat_file(store, "young.jpg", age=14 * 60)
     outside = tmp_path / "elsewhere"
@@ -166,6 +211,25 @@ def test_a_waiting_copy_that_outstays_its_time_is_logged_once_without_a_name(tmp
 
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == 2 and all(line.endswith(" waiting copy too old") for line in lines)
+
+
+def test_a_chat_file_that_cannot_be_deleted_is_logged_once_without_a_name_when_old(store, monkeypatch, capsys):
+    monkeypatch.setattr(main, "_told_old", set())
+    monkeypatch.delenv("WHATSAPP_MEDIA_ROOTS", raising=False)
+    monkeypatch.delenv("WHATSAPP_SEND_FILES", raising=False)
+    path = chat_file(store, "secret-name.pdf", age=16 * 60)
+    path.parent.chmod(0o500)  # nothing in it can be deleted
+    try:
+        main._tidy_once(15 * 60)
+        assert "waiting copy too old" not in capsys.readouterr().err
+        os.utime(path, (time.time() - 17 * 60,) * 2)
+        main._tidy_once(15 * 60)
+        main._tidy_once(15 * 60)
+    finally:
+        path.parent.chmod(0o700)
+
+    said = capsys.readouterr().err
+    assert said.count(" waiting copy too old\n") == 1 and "secret-name" not in said and CHAT not in said
 
 
 @pytest.mark.parametrize("tool", ["download_media", "view_media", "transcribe_audio"])

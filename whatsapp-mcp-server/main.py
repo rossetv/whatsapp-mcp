@@ -119,6 +119,8 @@ mcp = _Server("whatsapp")
 
 # One picture, video or document at a time: each can take much memory, and a stalled one a thread.
 _media_turn = anyio.Lock()
+# The voice note being transcribed, whose file a copy to another app must not take away.
+_transcribing: str | None = None
 
 
 def _tool(
@@ -742,7 +744,7 @@ async def send_audio_message(
 def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
     """Download media from a WhatsApp message and get the local file path.
 
-    The server may delete the file once it was sent, or some minutes after the download.
+    The server may delete the file once it was sent or copied to another app, or some minutes after the download.
 
     Args:
         message_id: The ID of the message containing the media
@@ -836,6 +838,7 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
     Returns:
         A dictionary with success status and the transcript
     """
+    global _transcribing
     # Looked for here too, so that it need not wait for another voice note.
     if not force and (stored := await _off_loop(_stored_transcript, message_id, chat_jid)):
         return stored
@@ -849,10 +852,12 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
             async with _media_turn:
                 # Not _off_loop: a cancelled call must still learn what was fetched, to delete it.
                 file_path, fetched = await anyio.to_thread.run_sync(fetch_media, message_id, chat_jid)
+                _transcribing = file_path
             used_up = file_path and fetched and media_keep_seconds()
             try:
                 answer = await _off_loop(_transcribe_audio, message_id, chat_jid, file_path)
             finally:
+                _transcribing = None
                 if used_up:
                     # In the media turn, so that no copy to another app is reading the file.
                     with anyio.CancelScope(shield=True):
@@ -940,7 +945,11 @@ def copy_media_to_app(message_id: str, chat_jid: str, link: str) -> dict[str, An
     except HandoverError as exc:
         return {"success": False, "message": str(exc)}
     try:
-        return _handed_over(handover.copy_file(targets, link, media.path, media.name, media.received))
+        outcome = handover.copy_file(targets, link, media.path, media.name, media.received)
+        # The app has it, so the chat's file goes now, whoever saved it.
+        if outcome.result == "taken" and media_keep_seconds() and media.path != _transcribing:
+            discard_chat_file(media.path)
+        return _handed_over(outcome)
     finally:
         delete_fetched_media(media)
 
@@ -1082,15 +1091,25 @@ def _note_old_uploads() -> None:
                 and not uploads.is_sent(uploads.send_folder(Path(tickets)), path)
             ):
                 continue
-            with contextlib.suppress(OSError):
-                if time.time() - path.lstat().st_mtime >= _OLD_SECONDS:
-                    _told_old.add(folder)
-                    when = datetime.now(UTC).isoformat(timespec="seconds")
-                    print(f"{when} waiting copy too old", file=sys.stderr, flush=True)
+            _note_if_old(path, folder)
+
+
+def _note_if_old(path: Path, told_as: Path) -> None:
+    """The one line about a file that should be gone, once for told_as, without saying which it is."""
+    with contextlib.suppress(OSError):
+        if told_as not in _told_old and time.time() - path.lstat().st_mtime >= _OLD_SECONDS:
+            _told_old.add(told_as)
+            when = datetime.now(UTC).isoformat(timespec="seconds")
+            print(f"{when} waiting copy too old", file=sys.stderr, flush=True)
+
+
+def _sweep_chats(keep: int) -> None:
+    for path in sweep_chat_files(keep):
+        _note_if_old(path, path)
 
 
 def _tidy_once(keep: int) -> None:
-    for step in (functools.partial(sweep_chat_files, keep) if keep else None, _note_old_uploads):
+    for step in (functools.partial(_sweep_chats, keep) if keep else None, _note_old_uploads):
         try:
             if step:
                 step()

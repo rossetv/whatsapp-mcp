@@ -221,22 +221,16 @@ def log(link: str, kind: str, size: int, outcome: str, giver: str | None = None)
     )
 
 
-def create_ticket(
-    directory: Path, filename: str, size: int | None = None, sha256: str | None = None
-) -> tuple[str, float]:
-    """Store a ticket for one file and return its token and when it expires.
+def create_ticket(directory: Path, filename: str, size: int, sha256: str) -> tuple[str, float]:
+    """Store a ticket for one file, known by its size and SHA-256, and return its token and when it expires.
 
-    Only the token's hash is stored, so the folder gives nobody a way to upload. A ticket made
-    without the file's size and SHA-256 takes nothing.
+    Only the token's hash is stored, so the folder gives nobody a way to upload.
     """
     name = clean_name(filename)
-    promised = {}
-    if size is not None or sha256 is not None:
-        if type(size) is not int or not 0 < size <= MAX_BYTES:
-            raise UploadError(f"Give the file's size in bytes, from 1 to {MAX_BYTES}.")
-        if not isinstance(sha256, str) or not FILE_ID.fullmatch(sha256.lower()):
-            raise UploadError("Give the file's SHA-256 as 64 hex digits.")
-        promised = {"size": size, "sha256": sha256.lower()}
+    if type(size) is not int or not 0 < size <= MAX_BYTES:
+        raise UploadError(f"Give the file's size in bytes, from 1 to {MAX_BYTES}.")
+    if not isinstance(sha256, str) or not FILE_ID.fullmatch(sha256.lower()):
+        raise UploadError("Give the file's SHA-256 as 64 hex digits.")
     now = time.time()
     live = 0
     for path in directory.iterdir():
@@ -253,8 +247,9 @@ def create_ticket(
 
     token = secrets.token_urlsafe(32)
     expires = now + PUBLIC_SECONDS
-    write_json(directory / f"{ticket_id(token)}.json", {"name": name, **promised, "made": now, "expires": expires})
-    log(ticket_id(token), "public", promised.get("size", 0), "made")
+    ticket = {"name": name, "size": size, "sha256": sha256.lower(), "expires": expires}
+    write_json(directory / f"{ticket_id(token)}.json", ticket)
+    log(ticket_id(token), "public", size, "made")
     return token, expires
 
 

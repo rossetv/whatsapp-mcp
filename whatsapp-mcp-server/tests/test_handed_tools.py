@@ -514,6 +514,24 @@ async def test_a_send_is_tried_once_and_says_whether_it_may_have_gone(server, di
     assert len(bridge.sent) == 1 and waits(dirs, file_id)
 
 
+async def test_a_file_that_went_out_is_said_to_be_sent_even_if_it_cannot_be_marked(
+    server, dirs, bridge, monkeypatch, capsys
+):
+    def full(*_, **__):
+        raise OSError("no space")
+
+    bridge.send_answer = {"status": "sent", "message_id": "m1"}
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        monkeypatch.setattr(uploads, "finish_send_file", full)
+        done = await answer(session, arguments, state)
+    assert done["success"] is True and done["status"] == "sent"
+    assert "could not be seen to: OSError" in capsys.readouterr().err
+    # The claim is what keeps it from going out again.
+    assert uploads.claim_send_file(dirs.tickets, dirs.files, file_id) is None and len(bridge.sent) == 1
+
+
 @pytest.mark.parametrize("reported", ["", "abc", "0" * 64], ids=["none", "no hash", "another file's"])
 async def test_without_the_givers_hash_nothing_is_asked_about(server, dirs, bridge, reported):
     file_id = arrive(dirs)

@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import threading
 import time
 from datetime import datetime
@@ -414,7 +415,11 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str, sha256: str) 
         answer = _post(jid, claimed, message)
         if answer["status"] == "sent":
             sent = True
-            uploads.finish_send_file(tickets, file_id, sent=True)
+            # Nothing from here on may turn a send that happened into a failure.
+            try:
+                uploads.finish_send_file(tickets, file_id, sent=True)
+            except OSError as e:
+                print(f"A sent file's copy could not be seen to: {type(e).__name__}", file=sys.stderr)
         elif answer["status"] == "not_sent" and state["mark"] is None:
             uploads.unmark_unclear(marks, claimed.path)
         return answer
