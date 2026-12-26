@@ -2500,6 +2500,28 @@ var requestedDownloadTimeout = 110 * time.Second
 
 const downloadAnswerTimeout = 2 * time.Minute
 
+// A chat file is held whole in memory, so it has the same bound as a send.
+var errChatFileTooLarge = fmt.Errorf("larger than %d MB, so it is not fetched", maxMediaBytes>>20)
+
+// chatFileDownload marks the context of a request that fetches a chat file.
+type chatFileDownload struct{}
+
+// cappedMedia ends the body of a chat file that runs past the bound, whatever length its sender stated.
+type cappedMedia struct{ base http.RoundTripper }
+
+func (c cappedMedia) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := c.base.RoundTrip(req)
+	if err == nil && req.Context().Value(chatFileDownload{}) != nil {
+		// Encryption adds up to 16 bytes of padding and 10 of a check code.
+		resp.Body = http.MaxBytesReader(nil, resp.Body, maxMediaBytes+26)
+	}
+	return resp, err
+}
+
+func mediaHTTPClient(base http.RoundTripper) *http.Client {
+	return &http.Client{Transport: cappedMedia{base}}
+}
+
 // downloadMedia downloads media that a caller is waiting for.
 func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	return downloadMediaWithin(requestedDownloadTimeout, nil, client, messageStore, messageID, chatJID)
@@ -2556,6 +2578,9 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 	if !hasCompleteMediaInfo(url, mediaKey, fileSHA256, fileEncSHA256, fileLength) {
 		return false, "", "", "", fmt.Errorf("incomplete media information for download")
 	}
+	if fileLength > maxMediaBytes {
+		return false, "", "", "", errChatFileTooLarge
+	}
 
 	fmt.Printf("Attempting to download media for message %s in chat %s...\n", messageID, chatJID)
 
@@ -2594,6 +2619,9 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 
 	// Download the media using whatsmeow client
 	mediaData, err := downloadMediaData(client, downloader)
+	if errors.As(err, new(*http.MaxBytesError)) {
+		err = errChatFileTooLarge
+	}
 	if err != nil {
 		return false, "", "", "", fmt.Errorf("failed to download media: %w", withoutURL(err))
 	}
@@ -2614,7 +2642,7 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 
 // downloadMediaData lets media persistence tests avoid a network request.
 var downloadMediaData = func(client *whatsmeow.Client, downloader *MediaDownloader) ([]byte, error) {
-	ctx := context.Background()
+	ctx := context.WithValue(context.Background(), chatFileDownload{}, true)
 	if downloader.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, downloader.Timeout)
@@ -3014,6 +3042,9 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			if errors.Is(err, context.DeadlineExceeded) {
 				status = http.StatusGatewayTimeout
 			}
+			if errors.Is(err, errChatFileTooLarge) {
+				status = http.StatusRequestEntityTooLarge
+			}
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(DownloadMediaResponse{
 				Success: false,
@@ -3293,6 +3324,8 @@ func main() {
 		logger.Errorf("Failed to create WhatsApp client")
 		return
 	}
+
+	client.SetMediaHTTPClient(mediaHTTPClient(http.DefaultTransport.(*http.Transport).Clone()))
 
 	// Initialize message store
 	messageStore, err := NewMessageStore()
