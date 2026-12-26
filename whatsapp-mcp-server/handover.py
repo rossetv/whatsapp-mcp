@@ -163,7 +163,8 @@ def _judge(response: HTTPResponse, code: str, sent: bool) -> Outcome:
     if status in (200, 201) and fields and "error" not in fields and sent:
         answer = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).replace(code, "[code]")
         return Outcome("taken", "The app took the file.", status=status, answer=answer)
-    reason = fields.get("error")
+    # A receiver with a code in "error" puts its words in "message".
+    reason = fields.get("message") if isinstance(fields.get("message"), str) else fields.get("error")
     reason = reason.replace(code, "[code]") if isinstance(reason, str) else ""
     after = response.getheader("Retry-After", "")
     wait = int(after) if re.fullmatch(r"[0-9]{1,9}", after) else 0
