@@ -65,7 +65,7 @@ func newConnectionManager(paired bool) *connectionManager {
 func (c *connectionManager) replaceDeletedClient(newDevice func() *store.Device, register func(*whatsmeow.Client)) {
 	old := c.client.Load()
 	if old.Store.Deleted {
-		next := whatsmeow.NewClient(newDevice(), old.Log)
+		next := newWhatsAppClient(newDevice(), old.Log)
 		next.EnableAutoReconnect = false
 		register(next)
 		c.client.Store(next)

@@ -2522,6 +2522,13 @@ func mediaHTTPClient(base http.RoundTripper) *http.Client {
 	return &http.Client{Transport: cappedMedia{base}}
 }
 
+// newWhatsAppClient makes every client the bridge uses, so that each one caps its chat file downloads.
+func newWhatsAppClient(device *store.Device, log waLog.Logger) *whatsmeow.Client {
+	client := whatsmeow.NewClient(device, log)
+	client.SetMediaHTTPClient(mediaHTTPClient(http.DefaultTransport.(*http.Transport).Clone()))
+	return client
+}
+
 // downloadMedia downloads media that a caller is waiting for.
 func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	return downloadMediaWithin(requestedDownloadTimeout, nil, client, messageStore, messageID, chatJID)
@@ -3319,13 +3326,7 @@ func main() {
 	}
 
 	// Create client instance
-	client := whatsmeow.NewClient(deviceStore, logger)
-	if client == nil {
-		logger.Errorf("Failed to create WhatsApp client")
-		return
-	}
-
-	client.SetMediaHTTPClient(mediaHTTPClient(http.DefaultTransport.(*http.Transport).Clone()))
+	client := newWhatsAppClient(deviceStore, logger)
 
 	// Initialize message store
 	messageStore, err := NewMessageStore()

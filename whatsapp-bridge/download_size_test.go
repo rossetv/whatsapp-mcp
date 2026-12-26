@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
 )
 
 const tooLargeWords = "larger than 64 MB, so it is not fetched"
@@ -95,6 +96,28 @@ func TestADownloadEndsOnceItRunsPast64MB(t *testing.T) {
 		}
 		assertNoChatFiles(t)
 	}
+}
+
+func assertCapsMedia(t *testing.T, client *whatsmeow.Client) {
+	t.Helper()
+	// whatsmeow has no getter for the client it fetches media with.
+	field := reflect.ValueOf(client).Elem().FieldByName("mediaHTTP")
+	media := *(**http.Client)(unsafe.Pointer(field.UnsafeAddr()))
+	if _, capped := media.Transport.(cappedMedia); !capped {
+		t.Errorf("media is fetched through %T, which has no cap", media.Transport)
+	}
+}
+
+func TestAClientCapsItsDownloads(t *testing.T) {
+	assertCapsMedia(t, newWhatsAppClient(&store.Device{}, nil))
+}
+
+func TestTheClientOfANewPairingCapsItsDownloads(t *testing.T) {
+	c := newConnectionManager(false)
+	defer c.cancel()
+	c.client.Store(whatsmeow.NewClient(&store.Device{Deleted: true}, nil))
+	c.replaceDeletedClient(func() *store.Device { return &store.Device{} }, func(*whatsmeow.Client) {})
+	assertCapsMedia(t, c.client.Load())
 }
 
 func TestADownloadThatIsNoChatFileIsNotCapped(t *testing.T) {
