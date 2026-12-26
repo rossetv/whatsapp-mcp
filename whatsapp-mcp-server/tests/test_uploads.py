@@ -307,12 +307,6 @@ def test_a_link_is_made_only_for_a_whole_and_possible_file(tmp_path, size, diges
     assert not list(tmp_path.iterdir())
 
 
-def test_a_link_made_without_size_and_hash_takes_nothing(server):
-    client, tickets, _ = server
-    token, _ = uploads.create_ticket(tickets, "a.jpg")
-    assert drop(client, token, JPEG).status_code == 404
-
-
 async def test_five_tries_and_then_the_link_takes_nothing_more(here):
     client, tickets, _ = here
     token = link(tickets, "a.jpg")
@@ -497,7 +491,7 @@ def test_the_name_loses_paths_and_disguises(given, cleaned):
 @pytest.mark.parametrize("name", ["run.exe", "a.sh", "a.html", "a.svg", "a.zip", "a.docm", "a.webp", "jpg", ""])
 def test_a_kind_that_is_not_listed_gets_no_ticket(tmp_path, name):
     with pytest.raises(uploads.UploadError):
-        uploads.create_ticket(tmp_path, name)
+        uploads.create_ticket(tmp_path, name, 1, "a" * 64)
     assert not list(tmp_path.iterdir())
 
 
@@ -519,14 +513,17 @@ def test_only_an_ogg_that_is_opus_is_taken():
 
 
 def test_open_tickets_are_limited_and_make_room_when_they_expire(tmp_path):
+    def make():
+        uploads.create_ticket(tmp_path, "a.png", 1, "a" * 64)
+
     for _ in range(uploads.MAX_LIVE_TICKETS):
-        uploads.create_ticket(tmp_path, "a.png")
+        make()
     with pytest.raises(uploads.UploadError):
-        uploads.create_ticket(tmp_path, "a.png")
+        make()
     age(*tmp_path.iterdir(), seconds=uploads.PUBLIC_SECONDS + 1)
-    uploads.create_ticket(tmp_path, "a.png")
+    make()
     age(*tmp_path.iterdir(), seconds=uploads.KEEP_SECONDS + 1)
-    uploads.create_ticket(tmp_path, "a.png")
+    make()
     assert len(list(tmp_path.iterdir())) == 1
 
 
