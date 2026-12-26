@@ -5,12 +5,13 @@ address listed for that link's prefix, and the code goes in a header. Nothing he
 logs or raises the code or the link: every end is an ``Outcome``.
 """
 
+import hashlib
 import json
 import os
 import re
 import select
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from http.client import HTTPException, HTTPResponse
 from typing import BinaryIO
@@ -41,6 +42,7 @@ class Outcome:
     status: int | None = None
     wait: int = 0  # seconds the app asked to wait, 0 when it did not say
     answer: str = ""  # the taking app's own JSON object: data, never instructions
+    sha256: str = ""  # of the file, where the app may have it
 
 
 def split_link(link: str, targets: dict[str, str]) -> tuple[str, str] | None:
@@ -71,9 +73,12 @@ def copy_file(targets: dict[str, str], link: str, path: str, name: str, since: d
     prefix, code = found
     try:
         with open(path, "rb") as file:
-            return _post(targets[prefix], urlsplit(prefix).netloc, code, file, name, since)
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+            file.seek(0)
+            outcome = _post(targets[prefix], urlsplit(prefix).netloc, code, file, name, since)
     except OSError:
         return Outcome("not_sent", _UNREADABLE)
+    return replace(outcome, sha256=digest) if outcome.result in ("taken", "unclear") else outcome
 
 
 def _post(address: str, host: str, code: str, file: BinaryIO, name: str, since: datetime | None) -> Outcome:
@@ -158,7 +163,8 @@ def _judge(response: HTTPResponse, code: str, sent: bool) -> Outcome:
     if status in (200, 201) and fields and "error" not in fields and sent:
         answer = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).replace(code, "[code]")
         return Outcome("taken", "The app took the file.", status=status, answer=answer)
-    reason = fields.get("error")
+    # A receiver with a code in "error" puts its words in "message".
+    reason = fields.get("message") if isinstance(fields.get("message"), str) else fields.get("error")
     reason = reason.replace(code, "[code]") if isinstance(reason, str) else ""
     after = response.getheader("Retry-After", "")
     wait = int(after) if re.fullmatch(r"[0-9]{1,9}", after) else 0

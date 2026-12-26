@@ -26,7 +26,7 @@ A chat you mark as unread on your phone still shows as read here.
 | `download_media` | Saves an attachment and gives its path on your computer |
 | `transcribe_audio` | Turns a voice note into text; [set it up first](configuration.md#voice-notes) |
 
-Reading never marks anything as read. WhatsApp deletes old attachments from its servers, so download the ones you need.
+Reading never marks anything as read. WhatsApp deletes old attachments from its servers, so download the ones you need. Files over 64 MB are not fetched. You can have saved files [deleted after use](configuration.md#mcp-server).
 
 ## Send
 
@@ -37,11 +37,11 @@ Reading never marks anything as read. WhatsApp deletes old attachments from its 
 | `send_audio_message` | Sends a voice message from AAC, AIFF, AMR, CAF, FLAC, M4A, Matroska, MP3, Ogg, WAV or WMA; FFmpeg converts what is not Ogg |
 | `send_reaction` | Adds or removes an emoji reaction |
 | `mark_messages_read` | Marks messages as read, which the sender can see |
-| `create_upload_link` | Takes a file from another machine; there only with [uploads](uploads.md) set up |
+| `create_upload_link` | Takes one exact file from another machine; there only with [uploads](uploads.md) set up |
 
 For `send_file` and `send_audio_message`, files must be in the outbox, `~/.local/share/whatsapp-mcp/outbox`, or in a folder you allow with [`WHATSAPP_MEDIA_ROOTS`](configuration.md#bridge).
 
-If a send times out, the message may still have gone. Look in the chat before you send it again.
+An uploaded file that was sent is not sent again; a second send takes a new upload. If a send times out, the message may still have gone. Look in the chat before you send it again. After such an unclear send of an uploaded file, `send_file` and `send_audio_message` send it again only with `after_asking`, which the AI sets once it has looked and you have said to.
 
 ## Hand files between your apps
 
@@ -53,7 +53,9 @@ A file goes from one of your apps to another without passing through the AI, whi
 | `create_handed_file_link` | Makes a link to which another app can copy a file you want sent. Sends nothing |
 | `send_handed_file` | Sends that file to a person or a group, after you say yes |
 
-`copy_media_to_app` takes pictures, videos, sound, documents and stickers, not status updates. A document keeps its name; anything else gets one such as `WhatsApp image 2025-03-03.jpg`. The other app decides what types and sizes it takes.
+`copy_media_to_app` takes pictures, videos, sound, documents and stickers, not status updates. A document keeps its name; anything else gets one such as `WhatsApp image 2025-03-03.jpg`. The other app decides what types and sizes it takes. The answer holds the file's `sha256`.
+
+`send_handed_file` needs the `sha256` that the app which copied the file answered with, and refuses without it. A file that does not match is deleted, and you are not asked.
 
 `send_handed_file` asks you in the chat itself. The question is written by this server, not by the AI:
 
@@ -66,7 +68,7 @@ A file goes from one of your apps to another without passing through the AI, whi
 - A no, or closing the question, sends nothing and deletes the waiting file. No answer sends nothing either.
 - A client that cannot show the question sends nothing. It needs MCP protocol `2026-07-28` or later, with form elicitation, so a run with nobody there cannot send.
 
-A file waits 15 minutes from when its link is made. An answer counts for 5 minutes, and never in the last 2 minutes of the file's time; your client may close the question sooner. Once a send is tried, the file is deleted, however it went. One file for each question, of the [types and size uploads take](uploads.md); at most 6 wait at once. A message too long for the whole question to fit in 4,000 characters, where most emoji count as two or more, is refused.
+A file waits 15 minutes from when its link is made. An answer counts for 5 minutes, and never in the last 2 minutes of the file's time; your client may close the question sooner. A sent file is deleted and is not sent again; a second send takes a new copy. If it surely did not go, it stays until its time is up, and you can be asked again. After an unclear answer it stays too, but is asked about again only with `after_asking`, and the question then says it may have gone out. One file for each question, of the [types and size uploads take](uploads.md); at most 6 wait at once. A message too long for the whole question to fit in 4,000 characters, where most emoji count as two or more, is refused.
 
 If the answer is `unclear`, the file **may have been sent**. Look in the chat first, and do not send it again without looking. The same holds for an unclear copy: look in the other app.
 

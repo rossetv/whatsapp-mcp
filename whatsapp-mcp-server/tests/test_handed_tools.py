@@ -33,6 +33,7 @@ NUMBER = "15550001111"
 PERSON = f"{NUMBER}@s.whatsapp.net"
 GROUP = "120000000000000001@g.us"
 PDF = b"%PDF-1.7 made up" + b" " * (1_200_000 - 16)
+DIGEST = hashlib.sha256(PDF).hexdigest()  # what the copying app reports
 YES = types.ElicitResult(action="accept", content={})
 # What a server has without any setting for handing files over.
 TOOLS_WITHOUT_HANDOVER = """download_media get_chat get_contact get_contact_chats get_direct_chat_by_contact
@@ -161,8 +162,8 @@ async def call(session, arguments, **answer):
     return await session.session.call_tool("send_handed_file", arguments, allow_input_required=True, **answer)
 
 
-async def ask(session, file_id, recipient=NUMBER, message="Here is the warranty."):
-    arguments = {"file_id": file_id, "recipient": recipient, "message": message}
+async def ask(session, file_id, recipient=NUMBER, message="Here is the warranty.", sha256=DIGEST, **more):
+    arguments = {"file_id": file_id, "recipient": recipient, "message": message, "sha256": sha256, **more}
     question = await call(session, arguments)
     assert isinstance(question, types.InputRequiredResult), question
     return arguments, question.input_requests["send"].params.message, question.request_state
@@ -174,7 +175,7 @@ async def answer(session, arguments, state, reply=YES):
 
 
 async def refused(session, arguments):
-    result = await call(session, arguments)
+    result = await call(session, {"sha256": DIGEST, **arguments})
     assert not isinstance(result, types.InputRequiredResult), result.input_requests
     return result.structured_content.get("result", result.structured_content)
 
@@ -212,9 +213,10 @@ async def test_the_question_names_the_contact_the_file_and_the_message_and_a_yes
 
 @pytest.mark.parametrize(("size", "said"), [(400, "400 bytes"), (2_999, "2 KB"), (999_999, "999 KB")])
 async def test_the_question_gives_a_small_files_size_in_decimal_units(server, dirs, size, said):
-    file_id = arrive(dirs, content=b"%PDF-".ljust(size))
+    content = b"%PDF-".ljust(size)
+    file_id = arrive(dirs, content=content)
     async with client(server) as session:
-        _, words, _ = await ask(session, file_id)
+        _, words, _ = await ask(session, file_id, sha256=hashlib.sha256(content).hexdigest())
     assert f"(PDF, {said}, " in words
 
 
@@ -387,7 +389,7 @@ def context(state=None, reply=YES):
 @pytest.mark.parametrize("changed", ["recipient", "a line break the question does not show", "an identical file"])
 def test_the_question_is_bound_to_its_arguments_by_the_tool_too(dirs, store, bridge, clock, changed):
     """Should the library ever stop binding the state to the arguments."""
-    arguments = {"file_id": arrive(dirs), "recipient": NUMBER, "message": "Here it is."}
+    arguments = {"file_id": arrive(dirs), "recipient": NUMBER, "message": "Here it is.", "sha256": DIGEST}
     state = handed.send(context(), **arguments).request_state
     other = {
         "recipient": {"recipient": GROUP},
@@ -509,7 +511,155 @@ async def test_a_send_is_tried_once_and_says_whether_it_may_have_gone(server, di
         done = await answer(session, arguments, state)
     assert done["status"] == status and done["success"] is False
     assert ("do not send it again" in done["message"]) is (status == "unclear")
-    assert len(bridge.sent) == 1 and not waits(dirs, file_id)
+    assert len(bridge.sent) == 1 and waits(dirs, file_id)
+
+
+@pytest.mark.parametrize("reported", ["", "abc", "0" * 64], ids=["none", "no hash", "another file's"])
+async def test_without_the_givers_hash_nothing_is_asked_about(server, dirs, bridge, reported):
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER, "sha256": reported})
+    assert done["status"] == "not_sent" and bridge.asked == bridge.sent == []
+    # Only another file is thrown away; a hash that was not given can still be given.
+    assert uploads.send_file_over(dirs.tickets, dirs.files, file_id) is (reported == "0" * 64)
+    assert DIGEST not in done["message"]
+
+
+async def test_a_file_that_differs_from_the_givers_hash_on_disk_is_not_asked_about(server, dirs, bridge):
+    file_id = arrive(dirs)
+    (dirs.files / file_id / "Boiler warranty 2024.pdf").write_bytes(PDF[:-1] + b"!")
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    assert done["status"] == "not_sent" and "SHA-256 is different" in done["message"]
+    assert bridge.asked == bridge.sent == []
+    assert uploads.send_file_over(dirs.tickets, dirs.files, file_id)
+
+
+async def test_a_file_that_cannot_be_read_counts_as_no_file(server, dirs, bridge):
+    file_id = arrive(dirs)
+    (dirs.files / file_id / "Boiler warranty 2024.pdf").chmod(0)
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    assert done["status"] == "not_sent" and "No file waits under that file_id" in done["message"]
+    assert bridge.asked == bridge.sent == []
+
+
+async def test_the_hash_is_optional_in_the_schema_and_may_be_in_capitals(server, dirs):
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        [tool] = [t for t in (await session.list_tools()).tools if t.name == "send_handed_file"]
+        arguments, _, state = await ask(session, file_id, sha256=DIGEST.upper())
+        done = await answer(session, arguments, state)
+    assert "sha256" not in tool.input_schema["required"] and done["status"] == "sent"
+
+
+async def test_a_send_that_surely_failed_gives_the_file_back_for_one_more_question(server, dirs, bridge):
+    bridge.send_answer = {"status": "not_sent", "message": "Nothing was sent: no"}
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        await answer(session, arguments, state)
+        bridge.send_answer = {"status": "sent", "message_id": "ID2"}
+        arguments, words, state = await ask(session, file_id)
+        done = await answer(session, arguments, state)
+    assert done["status"] == "sent" and "gone out" not in words and len(bridge.sent) == 2
+
+
+async def test_after_an_unclear_send_the_file_is_asked_about_only_on_request_and_says_so(server, dirs, bridge):
+    bridge.send_answer = requests.ReadTimeout("slow")
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        await answer(session, arguments, state)
+
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+        assert "after_asking=true" in done["message"]
+
+        # A sure failure afterwards does not undo what may have happened before.
+        bridge.send_answer = {"status": "not_sent", "message": "Nothing was sent: no"}
+        arguments, words, state = await ask(session, file_id, after_asking=True)
+        assert "may have gone out already" in words
+        await answer(session, arguments, state)
+        assert "after_asking=true" in (await refused(session, {"file_id": file_id, "recipient": NUMBER}))["message"]
+    assert len(bridge.sent) == 2
+
+
+def fifteen_minutes_over(clock, arguments):
+    clock[0] += 16 * 60
+
+
+def almost_over(clock, arguments):
+    clock[0] += 14 * 60
+    arguments["after_asking"] = True
+
+
+def another_hash(clock, arguments):
+    arguments["sha256"] = "0" * 64
+
+
+@pytest.mark.parametrize("then", [fifteen_minutes_over, almost_over, another_hash])
+async def test_a_new_copy_after_an_unclear_send_is_asked_for_only_after_saying_to_look(
+    server, dirs, bridge, clock, then
+):
+    bridge.send_answer = requests.ReadTimeout("slow")
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        await answer(session, arguments, state)
+        arguments = {"file_id": file_id, "recipient": NUMBER}
+        then(clock, arguments)
+        message = (await refused(session, arguments))["message"]
+    assert message.startswith("It may have been sent. Look in the chat first, with list_messages")
+    assert "create_handed_file_link" in message and len(bridge.sent) == 1
+
+
+async def test_after_an_unclear_send_only_the_servers_own_question_asks_the_person(server, dirs, bridge):
+    bridge.send_answer = requests.ReadTimeout("slow")
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        unclear = await answer(session, arguments, state)
+        again = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    for said in (unclear["message"], again["message"]):
+        assert "list_messages" in said and "after_asking=true" in said
+        assert "do not ask them separately" in said.lower()
+        assert "ask the person" not in said and "they say" not in said
+
+
+@pytest.mark.parametrize("asked_again", [False, True], ids=["before the first send", "after an unclear one"])
+async def test_a_second_question_put_before_an_unclear_send_sends_nothing(server, dirs, bridge, asked_again):
+    bridge.send_answer = requests.ReadTimeout("slow")
+    file_id = arrive(dirs)
+    more = {}
+    async with client(server) as session:
+        if asked_again:
+            arguments, _, state = await ask(session, file_id)
+            await answer(session, arguments, state)
+            # Long ago, so that the next mark cannot have the same time however coarse the disk's clock is.
+            os.utime(dirs.tickets / "send" / f"{file_id}.unclear", (0, 0))
+            more = {"after_asking": True}
+        first, second = [await ask(session, file_id, **more) for _ in range(2)]
+        await answer(session, first[0], first[2])
+        sent = len(bridge.sent)
+        done = await answer(session, second[0], second[2])
+    assert done["status"] == "not_sent" and len(bridge.sent) == sent
+
+
+def test_the_file_is_marked_before_the_bridge_is_called(dirs, store, bridge, clock, monkeypatch):
+    file_id = arrive(dirs)
+    arguments = {"file_id": file_id, "recipient": NUMBER, "message": "", "sha256": DIGEST}
+    state = handed.send(context(), **arguments).request_state
+
+    def dies(url, **kwargs):
+        if url.endswith("/send-handed"):
+            raise SystemExit("cut off")
+        return bridge.post(url, **kwargs)
+
+    monkeypatch.setattr(whatsapp.requests, "post", dies)
+    with pytest.raises(SystemExit):
+        handed.send(context(state), **arguments)
+
+    assert uploads.is_unclear(uploads.send_folder(dirs.tickets), dirs.files / file_id / "x")
 
 
 async def test_a_file_that_is_not_here_or_nearly_out_of_time_is_not_asked_about(server, dirs, clock):
@@ -770,3 +920,16 @@ async def test_white_space_the_question_folds_is_not_sent(server, dirs, bridge):
         assert words.endswith("Message: ‘one two three four’")
         await answer(session, arguments, state)
     assert bridge.sent[0]["caption"] == "one two\n\nthree\nfour"
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["copy still there", "copy deleted"])
+async def test_a_handed_over_file_that_was_sent_is_said_to_be_sent(server, dirs, bridge, gone):
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        await answer(session, arguments, state)
+        if gone:
+            upload_server.sweep_send(dirs.tickets, dirs.files)
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    assert done["status"] == "not_sent" and len(bridge.sent) == 1
+    assert "already sent" in done["message"] and "list_messages" in done["message"]

@@ -20,7 +20,7 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_BRIDGE_TOKEN` | made at first start | The API's password, of 16 characters or more. The MCP server needs the same one |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Folders that files may be sent from: absolute paths, separated by `:` (`;` on Windows) |
 | `WHATSAPP_SEND_FILES` | unset | Folder of [files waiting for a yes](#hand-files-between-your-apps). `/send` refuses what is in it |
-| `WHATSAPP_AUTO_DOWNLOAD_MEDIA` | `true` | Saves attachments as they arrive. If `false`, they are fetched when asked for, which fails once WhatsApp has deleted them |
+| `WHATSAPP_AUTO_DOWNLOAD_MEDIA` | `true` | Saves attachments as they arrive. If `false`, they are fetched when asked for, which fails once WhatsApp has deleted them. Files over 64 MB are not fetched |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` | Name under Linked devices. Takes effect the next time you link |
 | `WEBHOOK_ENABLED` | `true` | Sends each new message to `WEBHOOK_URL` |
 | `WEBHOOK_URL` | `http://localhost:8769/whatsapp/webhook` | Where [webhooks](bridge-api.md#webhooks) go |
@@ -40,8 +40,12 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Address for `http` and `sse` |
 | `WHATSAPP_MCP_PORT` | `8000` | Port for `http` and `sse` |
 | `WHATSAPP_PARENT_WATCHDOG_S` | `30` | How often, in seconds, `stdio` checks that the client is still there |
+| `WHATSAPP_MEDIA_KEEP_MINUTES` | unset: files are kept | Minutes a saved chat file stays, counted anew when a tool answers with its path. One that `view_media` or `transcribe_audio` had to fetch goes right after, and a sent one after the send |
 
-The `WHATSAPP_UPLOAD_*` variables are in [Uploads](uploads.md), and `WHATSAPP_HUB_URL` in [Run on macOS](macos.md).
+> [!WARNING]
+> `WHATSAPP_MEDIA_KEEP_MINUTES` also deletes the chat files already saved, and WhatsApp may no longer have them.
+
+The `WHATSAPP_UPLOAD_*` variables are in [Uploads](uploads.md), which also has you set the bridge's `WHATSAPP_MEDIA_ROOTS` for this server, and `WHATSAPP_HUB_URL` in [Run on macOS](macos.md).
 
 ## Hand files between your apps
 
@@ -52,6 +56,7 @@ For the [hand-over tools](tools.md#hand-files-between-your-apps). Nothing change
 | `WHATSAPP_HANDOVER` | MCP server | Where `copy_media_to_app` may copy to. Unset: no such tool |
 | `WHATSAPP_SEND_FILES` | MCP server, bridge, upload server | Folder where files wait for your yes: an absolute path that exists, the same for all three. Unset: nothing can be sent this way |
 | `WHATSAPP_SEND_SOCKET` | upload server | Its [second socket](uploads.md#files-from-your-other-apps). Set it together with `WHATSAPP_SEND_FILES`, or neither |
+| `WHATSAPP_HANDED_URL` | MCP server | Address in the links of `create_handed_file_link`, ending in `/drop`. Unset: `WHATSAPP_UPLOAD_URL`, so set this if that one ends in `/whatsapp` |
 | `TZ` | MCP server | Time zone of the date in the question, such as `Europe/Paris`. Containers are often on UTC |
 
 `WHATSAPP_HANDOVER` is a comma-separated list, one entry for each app: how its links begin, then where this server reaches it.

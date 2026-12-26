@@ -285,8 +285,8 @@ async def test_tool_dispatches_stores_and_reuses_chat_scoped_transcript(db, http
 
     audio, post, _response = http_provider
     monkeypatch.setattr(main, "MESSAGES_DB_PATH", db)
-    download = Mock(return_value=str(audio))
-    monkeypatch.setattr(main, "whatsapp_download_media", download)
+    download = Mock(return_value=(str(audio), False))
+    monkeypatch.setattr(main, "fetch_media", download)
     transcription.store_transcript(db, "voice1", "other@g.us", "wrong chat", "m.bin")
     result = await main.transcribe_audio("voice1", "chat@g.us")
     assert result["success"] and result["transcript"] == "[transcript (openai_compatible parakeet)] recognised words"
@@ -305,8 +305,8 @@ async def test_a_voice_note_is_not_fetched_while_a_copy_holds_the_media_turn(db,
     import main
 
     monkeypatch.setattr(main, "MESSAGES_DB_PATH", db)
-    download = Mock(return_value=None)
-    monkeypatch.setattr(main, "whatsapp_download_media", download)
+    download = Mock(return_value=(None, False))
+    monkeypatch.setattr(main, "fetch_media", download)
 
     async with anyio.create_task_group() as calls:
         async with main._media_turn:

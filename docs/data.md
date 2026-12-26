@@ -6,7 +6,7 @@ Everything is in `whatsapp-bridge/store/`:
 |---|---|
 | `messages.db` | Your chats and messages |
 | `whatsapp.db` | The link to your phone, and your contacts |
-| `<chat>/` | Pictures, voice notes and documents |
+| `<chat>/` | Pictures, voice notes and documents, [kept unless you set a time](configuration.md#mcp-server) |
 | `.bridge-token` | The password of the bridge's API |
 
 > [!IMPORTANT]

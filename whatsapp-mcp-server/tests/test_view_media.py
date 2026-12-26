@@ -16,7 +16,8 @@ import whatsapp
 def test_view_media_returns_mcp_image_content(tmp_path, monkeypatch):
     source = tmp_path / "photo.png"
     source.write_bytes(b"source-bytes")
-    monkeypatch.setattr(main, "whatsapp_download_media", lambda *_args: str(source))
+    monkeypatch.setattr(main, "fetch_media", lambda *_args: (str(source), True))
+    monkeypatch.delenv("WHATSAPP_MEDIA_KEEP_MINUTES", raising=False)
     monkeypatch.setattr(media_preview, "ffmpeg_available", lambda: True)
     monkeypatch.setattr(media_preview, "render_preview", lambda *_args, **_kwargs: (b"image-bytes", "png"))
 
@@ -31,7 +32,7 @@ def test_view_media_rejects_invalid_dimension_before_download(monkeypatch):
     def should_not_download(*_args):
         raise AssertionError("invalid input must not download media")
 
-    monkeypatch.setattr(main, "whatsapp_download_media", should_not_download)
+    monkeypatch.setattr(main, "fetch_media", should_not_download)
 
     result = main.view_media("message-1", "chat@g.us", max_dimension=2049)
 
@@ -138,7 +139,7 @@ async def test_view_media_mcp_rejects_coerced_dimensions_before_download(monkeyp
         download_calls += 1
         raise AssertionError("invalid MCP input must not download media")
 
-    monkeypatch.setattr(main, "whatsapp_download_media", should_not_download)
+    monkeypatch.setattr(main, "fetch_media", should_not_download)
 
     with pytest.raises(ToolError, match="Input should be a valid integer"):
         await main.mcp.call_tool(
