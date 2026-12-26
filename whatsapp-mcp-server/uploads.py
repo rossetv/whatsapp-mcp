@@ -342,12 +342,14 @@ def create_send_ticket(tickets: Path) -> tuple[str, str, float]:
     now = time.time()
     live = 0
     for path in directory.iterdir():
-        # Marks and tickets alike stay longer than any file they speak of.
-        age = now - path.stat().st_mtime
-        if age > KEEP_SECONDS:
-            path.unlink(missing_ok=True)
-        elif path.suffix == ".json" and age <= TICKET_SECONDS:
-            live += 1
+        # A send may take its marks away meanwhile.
+        with contextlib.suppress(FileNotFoundError):
+            # Marks and tickets alike stay longer than any file they speak of.
+            age = now - path.stat().st_mtime
+            if age > KEEP_SECONDS:
+                path.unlink()
+            elif path.suffix == ".json" and age <= TICKET_SECONDS:
+                live += 1
     if live >= MAX_LIVE_TICKETS:
         raise UploadError("Too many links for handed-over files are open. Try again in 15 minutes.")
     token, file_id = secrets.token_urlsafe(32), secrets.token_hex(32)

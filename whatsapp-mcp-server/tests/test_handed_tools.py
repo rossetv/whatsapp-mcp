@@ -565,6 +565,48 @@ async def test_after_an_unclear_send_the_file_is_asked_about_only_on_request_and
     assert len(bridge.sent) == 2
 
 
+def fifteen_minutes_over(clock, arguments):
+    clock[0] += 16 * 60
+
+
+def almost_over(clock, arguments):
+    clock[0] += 14 * 60
+    arguments["after_asking"] = True
+
+
+def another_hash(clock, arguments):
+    arguments["sha256"] = "0" * 64
+
+
+@pytest.mark.parametrize("then", [fifteen_minutes_over, almost_over, another_hash])
+async def test_a_new_copy_after_an_unclear_send_is_asked_for_only_after_saying_to_look(
+    server, dirs, bridge, clock, then
+):
+    bridge.send_answer = requests.ReadTimeout("slow")
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        await answer(session, arguments, state)
+        arguments = {"file_id": file_id, "recipient": NUMBER}
+        then(clock, arguments)
+        message = (await refused(session, arguments))["message"]
+    assert message.startswith("It may have been sent. Look in the chat first, with list_messages")
+    assert "create_handed_file_link" in message and len(bridge.sent) == 1
+
+
+async def test_after_an_unclear_send_only_the_servers_own_question_asks_the_person(server, dirs, bridge):
+    bridge.send_answer = requests.ReadTimeout("slow")
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        unclear = await answer(session, arguments, state)
+        again = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    for said in (unclear["message"], again["message"]):
+        assert "list_messages" in said and "after_asking=true" in said
+        assert "do not ask them separately" in said.lower()
+        assert "ask the person" not in said and "they say" not in said
+
+
 @pytest.mark.parametrize("asked_again", [False, True], ids=["before the first send", "after an unclear one"])
 async def test_a_second_question_put_before_an_unclear_send_sends_nothing(server, dirs, bridge, asked_again):
     bridge.send_answer = requests.ReadTimeout("slow")
@@ -591,7 +633,7 @@ def test_the_file_is_marked_before_the_bridge_is_called(dirs, store, bridge, clo
 
     def dies(url, **kwargs):
         if url.endswith("/send-handed"):
-            raise SystemExit("the server died")
+            raise SystemExit("cut off")
         return bridge.post(url, **kwargs)
 
     monkeypatch.setattr(whatsapp.requests, "post", dies)

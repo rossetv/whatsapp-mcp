@@ -78,10 +78,19 @@ _NOT_WAITING = {
 }
 _LOST = "Nothing was sent now. It may have gone earlier: look in the chat with list_messages before asking again."
 _UNCHECKED = "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
-_UNCLEAR = (
+_MAYBE_SENT = (
     "It may have been sent. Look in the chat first, with list_messages, and do not send it again by yourself: tell "
-    "the person what you find. Only if it is not there and they say to send it again, call this with "
-    "after_asking=true."
+    "the person what you find."
+)
+# The server's own question asks the person, so Claude is never told to ask them too.
+_ASKED_HERE = (
+    "Only if it is not there, call this with after_asking=true: this app then asks the person, so do not ask them "
+    "separately."
+)
+_UNCLEAR = f"{_MAYBE_SENT} {_ASKED_HERE}"
+_ASK_FIRST = (
+    "An earlier send of this file ended unclear, so it may have gone out. Nothing was sent now. Look with "
+    f"list_messages whether it went out. {_ASKED_HERE}"
 )
 _NO_HASH = (
     "Nothing was asked or sent. Give sha256, the file's SHA-256 as 64 hex digits: take it from the answer of the "
@@ -185,10 +194,16 @@ def _marks() -> Path:
     return uploads.send_folder(_files()[0])
 
 
+def _warning(file_id: str) -> str:
+    """What goes before any word of a new copy, where an earlier send of this one ended unclear."""
+    return f"{_MAYBE_SENT} " if uploads.is_unclear(_marks(), _files()[1] / file_id / "file") else ""
+
+
 def _waiting_file(file_id: str) -> uploads.SendFile:
     state, found = uploads.read_send_file(*_files(), file_id)
     if state is not uploads.SendState.HERE:
-        raise _RefusedError(f"Nothing was sent. {_NOT_WAITING[state]}")
+        warning = "" if state is uploads.SendState.SENT else _warning(file_id)
+        raise _RefusedError(f"{warning}Nothing was sent. {_NOT_WAITING[state]}")
     return found
 
 
@@ -288,16 +303,17 @@ def _ask(file_id: str, recipient: str, message: str, sha256: str, after_asking: 
     found = _waiting_file(file_id)
     if sha256 != found.sha256:
         uploads.finish_send_file(_files()[0], file_id)
-        raise _RefusedError(_OTHER_FILE)
+        raise _RefusedError(_warning(file_id) + _OTHER_FILE)
     mark = uploads.unclear_since(_marks(), found.path)
     if mark is not None and not after_asking:
-        raise _RefusedError(whatsapp._ASK_FIRST)
+        raise _RefusedError(_ASK_FIRST)
     asked = time.time()
     words, jid, people, file = _question(file_id, recipient, message, asked)
     end = min(asked + _ANSWER_SECONDS, file.expires - _MARGIN_SECONDS)
     if end <= asked:
         raise _RefusedError(
-            "That file has too little of its waiting time left to be asked about, so nothing was sent. Get a new "
+            f"{_warning(file_id)}That file has too little of its waiting time left to be asked about, so nothing was "
+            "sent. Get a new "
             "link with create_handed_file_link and copy the file to it again."
         )
     state = {
@@ -376,7 +392,8 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str, sha256: str) 
         # Another question about this file may have been answered since this one was put.
         if uploads.unclear_since(marks, claimed.path) != state["mark"]:
             raise _RefusedError(changed)
-        # Before the bridge is asked, so that a server that dies meanwhile leaves the file marked.
+        # Before the bridge is asked, so that the file stays marked however the call ends, for as long as this server
+        # runs: a start drops the ticket with the mark, so the file cannot be sent after it.
         uploads.mark_unclear(marks, claimed.path)
         answer = _post(jid, claimed, message)
         if answer["status"] == "sent":

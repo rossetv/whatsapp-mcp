@@ -993,7 +993,8 @@ async def send_handed_file(
 
     This app itself asks the person in the chat before anything goes, so call it straight away and do not ask
     them separately. It needs a Claude app that can show the question, and never works in a run with nobody
-    there. Never send it again by yourself after an unclear answer.
+    there. After an unclear answer, look with list_messages and tell the person what you find; never send it again
+    by yourself.
 
     Args:
         file_id: The file_id that create_handed_file_link answered with
@@ -1002,7 +1003,8 @@ async def send_handed_file(
         sha256: Needed: the file's SHA-256 (hex) as the app that copied it reported in its answer. Never take
                 it from this app's answers about the link. A file that differs is deleted and not asked about.
         after_asking: Only for a file whose earlier send ended unclear: true once you have looked with
-                list_messages that it did not go out and the user said to send it again.
+                list_messages that it did not go out. This app then asks the person, and says that it may have gone
+                out, so do not ask them separately.
 
     Returns:
         A dictionary with success, status (sent, not_sent or unclear) and what to do next

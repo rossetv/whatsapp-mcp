@@ -898,3 +898,14 @@ def test_a_handed_file_that_is_being_sent_is_not_told_of_as_old(tmp_path, capsys
     upload_server.sweep_send(tickets, files)
 
     assert "too old" not in capsys.readouterr().err and (folder / "a.jpg").exists()
+
+
+def test_a_send_link_is_made_though_a_mark_goes_while_the_marks_are_counted(tmp_path):
+    marks = uploads.send_folder(tmp_path)
+    marks.mkdir()
+    # Listed but gone when looked at, as a claim that another send has just given back.
+    (marks / f"{'a' * 64}.claim").symlink_to(marks / "gone")
+
+    code, _, _ = uploads.create_send_ticket(tmp_path)
+
+    assert uploads.read_send_ticket(tmp_path, code)
