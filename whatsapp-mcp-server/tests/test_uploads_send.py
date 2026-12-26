@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 
 import upload_server
 import uploads
+import whatsapp
 from uploads import SendState
 
 PDF = b"%PDF-1.7\n" + b"p" * 3000
@@ -312,3 +313,56 @@ def test_a_send_ticket_holds_no_code(tmp_path):
     [ticket] = (tickets / "send").iterdir()
     assert code not in ticket.name + ticket.read_text()
     assert json.loads(ticket.read_text()).keys() == {"id", "expires"}
+
+
+@pytest.fixture
+def uploaded(tmp_path, monkeypatch):
+    """A file that came in by its own link."""
+    tickets, files, _ = folders(tmp_path)
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tickets))
+    monkeypatch.delenv("WHATSAPP_MEDIA_KEEP_MINUTES", raising=False)
+    token, _ = uploads.create_ticket(tickets, "a.pdf", len(PDF), hashlib.sha256(PDF).hexdigest())
+    path = files / uploads.ticket_id(token) / "a.pdf"
+    path.parent.mkdir()
+    path.write_bytes(PDF)
+    return tickets, path
+
+
+def test_an_upload_is_marked_before_the_bridge_is_called(uploaded, monkeypatch):
+    tickets, path = uploaded
+
+    def dies(*_, **__):
+        raise SystemExit("the server died")
+
+    monkeypatch.setattr(whatsapp.requests, "post", dies)
+    with pytest.raises(SystemExit):
+        whatsapp.send_file("1", str(path))
+
+    assert uploads.is_unclear(tickets, path)
+    success, message, _ = whatsapp.send_file("1", str(path))
+    assert not success and "after_asking=true" in message
+
+
+def test_any_failure_of_the_call_to_the_bridge_leaves_the_upload_marked(uploaded, monkeypatch):
+    tickets, path = uploaded
+
+    def breaks(*_, **__):
+        raise OSError("broke on the way")
+
+    monkeypatch.setattr(whatsapp.requests, "post", breaks)
+    for send in (whatsapp.send_file, whatsapp.send_audio_message):
+        uploads.unmark_unclear(tickets, path)
+        monkeypatch.setattr(whatsapp.audio, "convert_to_opus_ogg_temp", lambda source: source + ".ogg")
+        monkeypatch.setattr(whatsapp.shutil, "which", lambda _: "ffmpeg")
+        success, message, _ = send("1", str(path))
+        assert not success and whatsapp.MAYBE in message and uploads.is_unclear(tickets, path)
+
+
+def test_a_sure_failure_after_an_unclear_send_keeps_the_mark(uploaded, monkeypatch):
+    tickets, path = uploaded
+    uploads.mark_unclear(tickets, path)
+    monkeypatch.setattr(whatsapp, "_post_send", lambda _: (False, "no such contact", None))
+
+    whatsapp.send_file("1", str(path), after_asking=True)
+
+    assert uploads.is_unclear(tickets, path)

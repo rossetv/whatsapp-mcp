@@ -132,7 +132,8 @@ def test_the_sweep_takes_old_chat_files_and_nothing_else(store, tmp_path):
     old, young = chat_file(store, "old.jpg", age=16 * 60), chat_file(store, "young.jpg", age=14 * 60)
     outside = tmp_path / "elsewhere"
     outside.mkdir()
-    kept = [store / "messages.db", store / "whatsapp.db", outside / "far.pdf"]
+    kept = [store / "messages.db", store / "whatsapp.db", outside / "far.pdf", store / "models" / "model.bin"]
+    (store / "models").mkdir()  # no chat's folder
     for path in kept:
         path.write_bytes(b"made up")
         os.utime(path, (0, 0))

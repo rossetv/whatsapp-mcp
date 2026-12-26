@@ -1434,8 +1434,8 @@ def _post_send(payload: dict[str, Any]) -> tuple[bool, str, str | None]:
     try:
         # The bridge answers within about 500 s; giving up sooner would hide what became of the message.
         response = requests.post(url, json=payload, headers=_bridge_headers(), timeout=(5, 600))
-    except requests.RequestException as e:
-        if _never_reached(e):
+    except Exception as e:  # whatever broke, the request may have left
+        if isinstance(e, requests.RequestException) and _never_reached(e):
             return False, f"Nothing was sent: the bridge could not be reached ({e})", None
         return False, f"Request error: {e}. {MAYBE}", None
 
@@ -1503,14 +1503,18 @@ def _send_once(
         if sha256 and sha256.lower() != promised[1]:
             return False, _NOT_THE_UPLOAD, None
         sha256 = promised[1]
+        first = not uploads.is_unclear(tickets, real)
+        # Before the bridge is asked, so that a server that dies meanwhile does not send it again by itself.
+        uploads.mark_unclear(tickets, real)
 
     success, message, message_id = send(media_path, sha256)
     # Nothing from here on may turn a send that happened into a failure.
     try:
         if upload and success:
             uploads.mark_sent(tickets, real)
-        elif upload and MAYBE in message:
-            uploads.mark_unclear(tickets, real)
+            uploads.unmark_unclear(tickets, real)
+        elif upload and first and MAYBE not in message:
+            uploads.unmark_unclear(tickets, real)
         if success and media_keep_seconds():
             discard_chat_file(media_path)
     except (OSError, ValueError) as e:

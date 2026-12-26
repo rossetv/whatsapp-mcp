@@ -74,8 +74,17 @@ _NOT_WAITING = {
 _LOST = "Nothing was sent now. It may have gone earlier: look in the chat with list_messages before asking again."
 _UNCHECKED = "The recipient could not be checked with WhatsApp, so nothing was sent. Wait a minute and try once more."
 _UNCLEAR = (
-    "It may have been sent. Look in the chat first, with list_messages, and do not send it again: tell the person "
-    "what you find."
+    "It may have been sent. Look in the chat first, with list_messages, and do not send it again by yourself: tell "
+    "the person what you find. Only if it is not there and they say to send it again, call this with "
+    "after_asking=true."
+)
+_NO_HASH = (
+    "Nothing was asked or sent. Give sha256, the file's SHA-256 as 64 hex digits: take it from the answer of the "
+    "app that copied the file, never from this one."
+)
+_OTHER_FILE = (
+    "The waiting file is not the one the copying app reported: its SHA-256 is different. Nothing was asked or sent, "
+    "and the waiting copy is deleted. Get a new link with create_handed_file_link and copy the file to it again."
 )
 
 # The questions that are out, each id with its end. A restart forgets them all.
@@ -105,7 +114,9 @@ def is_waiting(media_path: str) -> bool:
     return False
 
 
-def send(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, Any] | types.InputRequiredResult:
+def send(
+    ctx: Context, file_id: str, recipient: str, message: str, sha256: str = "", after_asking: bool = False
+) -> dict[str, Any] | types.InputRequiredResult:
     """Ask about one send, or act on the answer. Blocks, so it belongs off the event loop."""
     try:
         if not _can_ask(ctx):
@@ -118,8 +129,8 @@ def send(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
         if ctx.request_state is None:
             if ctx.input_responses:
                 raise _RefusedError("An answer came without its question, so nothing was sent. Call this again to ask.")
-            return _ask(file_id, recipient, message)
-        return _act(ctx, file_id, recipient, message)
+            return _ask(file_id, recipient, message, sha256.lower(), after_asking)
+        return _act(ctx, file_id, recipient, message, sha256.lower())
     except (_RefusedError, whatsapp.HandoverError) as exc:
         return {"success": False, "status": "not_sent", "message": str(exc)}
 
@@ -163,6 +174,10 @@ def _shown(text: str) -> str:
 
 def _files() -> tuple[Path, Path]:
     return Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), Path(os.environ["WHATSAPP_SEND_FILES"])
+
+
+def _marks() -> Path:
+    return uploads.send_folder(_files()[0])
 
 
 def _waiting_file(file_id: str) -> uploads.SendFile:
@@ -241,9 +256,12 @@ def _question(file_id: str, recipient: str, message: str, asked: float) -> tuple
     file = _waiting_file(file_id)
     jid, who, people = _to(recipient)
     said = f"Message: ‘{_shown(message)}’" if message else "No message."
+    again = ""
+    if uploads.is_unclear(_marks(), file.path):
+        again = "It may have gone out already: an earlier send ended unclear. "
     words = (
         f"WhatsApp: Send to {who} on WhatsApp the file ‘{_shown(file.name)}’ "
-        f"({_KINDS[file.content_type]}, {_size(file.size)}, {_source(file, asked)})? Submit sends it. {said}"
+        f"({_KINDS[file.content_type]}, {_size(file.size)}, {_source(file, asked)})? {again}Submit sends it. {said}"
     )
     # UTF-16 units: an app that counts those would cut the end of a longer question, unseen.
     if len(words.encode("utf-16-le")) // 2 > _MOST_CHARACTERS:
@@ -258,7 +276,17 @@ def _digest(words: str) -> str:
     return hashlib.sha256(words.encode()).hexdigest()
 
 
-def _ask(file_id: str, recipient: str, message: str) -> types.InputRequiredResult:
+def _ask(file_id: str, recipient: str, message: str, sha256: str, after_asking: bool) -> types.InputRequiredResult:
+    # Compared before anything else is done with the file: nobody is asked about another one.
+    if not uploads.FILE_ID.fullmatch(sha256):
+        raise _RefusedError(_NO_HASH)
+    found = _waiting_file(file_id)
+    if sha256 != found.sha256:
+        uploads.finish_send_file(_files()[0], file_id)
+        raise _RefusedError(_OTHER_FILE)
+    mark = uploads.unclear_since(_marks(), found.path)
+    if mark is not None and not after_asking:
+        raise _RefusedError(whatsapp._ASK_FIRST)
     asked = time.time()
     words, jid, people, file = _question(file_id, recipient, message, asked)
     end = min(asked + _ANSWER_SECONDS, file.expires - _MARGIN_SECONDS)
@@ -276,6 +304,7 @@ def _ask(file_id: str, recipient: str, message: str) -> types.InputRequiredResul
         "jid": jid,
         "people": people,
         "message": message,
+        "mark": mark,
         "asked": asked,
         "end": end,
     }
@@ -309,7 +338,7 @@ def _spend(request_state: str) -> dict[str, Any]:
     return state
 
 
-def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, Any]:
+def _act(ctx: Context, file_id: str, recipient: str, message: str, sha256: str) -> dict[str, Any]:
     state = _spend(ctx.request_state)
     tickets, files = _files()
     answer = (ctx.input_responses or {}).get("send")
@@ -322,7 +351,7 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
     if time.time() >= state["end"]:
         raise _RefusedError("The answer came too late, so nothing was sent. Call this again to ask anew.")
     changed = "What would be sent is no longer what the question showed, so nothing was sent. Call this again to ask."
-    if file_id != state["file_id"] or message != state["message"]:
+    if file_id != state["file_id"] or message != state["message"] or sha256 != state["sha256"]:
         raise _RefusedError(changed)
     words, jid, people, file = _question(file_id, recipient, message, state["asked"])
     asked_about = tuple(state[key] for key in ("words", "jid", "people", "sha256", "name"))
@@ -332,13 +361,29 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str) -> dict[str, 
     claimed = uploads.claim_send_file(tickets, files, file_id)
     if claimed is None:
         raise _RefusedError("That file is being sent or is gone already, so nothing was sent now. Look in the chat.")
+    sent = False
     try:
         # The record could have changed since the words were checked against it.
         if claimed != file:
+            uploads.finish_send_file(tickets, file_id)
             raise _RefusedError(changed)
-        return _post(jid, claimed, message)
+        marks = uploads.send_folder(tickets)
+        # Another question about this file may have been answered since this one was put.
+        if uploads.unclear_since(marks, claimed.path) != state["mark"]:
+            raise _RefusedError(changed)
+        # Before the bridge is asked, so that a server that dies meanwhile leaves the file marked.
+        uploads.mark_unclear(marks, claimed.path)
+        answer = _post(jid, claimed, message)
+        if answer["status"] == "sent":
+            sent = True
+            uploads.finish_send_file(tickets, file_id)
+        elif answer["status"] == "not_sent" and state["mark"] is None:
+            uploads.unmark_unclear(marks, claimed.path)
+        return answer
     finally:
-        uploads.finish_send_file(tickets, file_id)
+        # A file that was sent stays claimed; its mark stays too, against a yes that is already under way.
+        if not sent:
+            uploads.release_send_file(tickets, file_id)
 
 
 def _post(jid: str, file: uploads.SendFile, message: str) -> dict[str, Any]:
@@ -378,6 +423,6 @@ def _post(jid: str, file: uploads.SendFile, message: str) -> dict[str, Any]:
     return {
         "success": False,
         "status": "not_sent",
-        "message": f"{answer.get('message')}. The waiting copy is deleted: to try again, get a new link and copy the "
-        "file to it again.",
+        "message": f"{answer.get('message')}. The waiting copy stays until its time is up: to try again, call this "
+        "again with the same file_id, and the person is asked again.",
     }

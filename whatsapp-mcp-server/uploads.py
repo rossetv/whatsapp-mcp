@@ -306,19 +306,33 @@ def mark_unclear(tickets: Path, path: str | Path) -> None:
         mark.touch()
 
 
+def unmark_unclear(tickets: Path, path: str | Path) -> None:
+    """For a send that surely did not happen."""
+    if mark := _mark(tickets, path, "unclear"):
+        mark.unlink(missing_ok=True)
+
+
+def unclear_since(tickets: Path, path: str | Path) -> int | None:
+    """When a waiting file was last marked, or None. It differs after every new mark."""
+    if mark := _mark(tickets, path, "unclear"):
+        with contextlib.suppress(FileNotFoundError):
+            return mark.stat().st_mtime_ns
+    return None
+
+
 def is_unclear(tickets: Path, path: str | Path) -> bool:
-    mark = _mark(tickets, path, "unclear")
-    return mark is not None and mark.exists()
+    return unclear_since(tickets, path) is not None
 
 
-def _send(tickets: Path) -> Path:
+def send_folder(tickets: Path) -> Path:
+    """Where the send tickets and the marks on handed-over files are."""
     # A folder of their own, so that neither kind of ticket can pass for the other.
     return tickets / "send"
 
 
 def create_send_ticket(tickets: Path) -> tuple[str, str, float]:
     """A ticket for one handed-over file: the code that drops it, the id that names it, and when it ends."""
-    directory = _send(tickets)
+    directory = send_folder(tickets)
     directory.mkdir(exist_ok=True)
     now = time.time()
     live = 0
@@ -340,7 +354,7 @@ def create_send_ticket(tickets: Path) -> tuple[str, str, float]:
 
 def clear_send_tickets(tickets: Path) -> None:
     """For the MCP server's start: no send ticket, claim or mark lives through a restart."""
-    for path in _send(tickets).glob("*"):
+    for path in send_folder(tickets).glob("*"):
         path.unlink(missing_ok=True)
 
 
@@ -349,14 +363,14 @@ def read_send_ticket(tickets: Path, token: str) -> dict | None:
     if not TOKEN.fullmatch(token):
         return None
     try:
-        ticket = json.loads((_send(tickets) / f"{ticket_id(token)}.json").read_text())
+        ticket = json.loads((send_folder(tickets) / f"{ticket_id(token)}.json").read_text())
     except FileNotFoundError:
         return None
     return ticket if time.time() < ticket["expires"] else None
 
 
 def _ticket_end(tickets: Path, file_id: str) -> float | None:
-    for path in _send(tickets).glob("*.json"):
+    for path in send_folder(tickets).glob("*.json"):
         with contextlib.suppress(FileNotFoundError, ValueError):
             ticket = json.loads(path.read_text())
             if ticket["id"] == file_id:
@@ -469,7 +483,7 @@ def read_send_file(tickets: Path, files: Path, file_id: str) -> tuple[SendState,
     if not FILE_ID.fullmatch(file_id):
         return SendState.UNKNOWN, None
     end = _ticket_end(tickets, file_id)
-    if end is None or (_send(tickets) / f"{file_id}.done").exists():
+    if end is None or (send_folder(tickets) / f"{file_id}.done").exists():
         return SendState.UNKNOWN, None
     if time.time() >= end:
         return SendState.EXPIRED, None
@@ -496,7 +510,7 @@ def claim_send_file(tickets: Path, files: Path, file_id: str) -> SendFile | None
     if found is None:
         return None
     try:
-        (_send(tickets) / f"{file_id}.claim").touch(exist_ok=False)
+        (send_folder(tickets) / f"{file_id}.claim").touch(exist_ok=False)
     except FileExistsError:
         return None
     return found
@@ -505,18 +519,18 @@ def claim_send_file(tickets: Path, files: Path, file_id: str) -> SendFile | None
 def release_send_file(tickets: Path, file_id: str) -> None:
     """Give a claim back, after a send that surely did not happen."""
     if FILE_ID.fullmatch(file_id):
-        (_send(tickets) / f"{file_id}.claim").unlink(missing_ok=True)
+        (send_folder(tickets) / f"{file_id}.claim").unlink(missing_ok=True)
 
 
 def finish_send_file(tickets: Path, file_id: str) -> None:
     """Mark a file as sent or refused, for upload_server to delete."""
     if FILE_ID.fullmatch(file_id):
-        (_send(tickets) / f"{file_id}.done").touch()
+        (send_folder(tickets) / f"{file_id}.done").touch()
 
 
 def send_file_over(tickets: Path, files: Path, file_id: str) -> bool:
     """Say whether what waits under this id is to be deleted now."""
-    marks = _send(tickets)
+    marks = send_folder(tickets)
     if (marks / f"{file_id}.done").exists():
         return True
     try:

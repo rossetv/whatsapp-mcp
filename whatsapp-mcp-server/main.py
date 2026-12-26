@@ -960,8 +960,8 @@ def _handed_url() -> str:
 def create_handed_file_link() -> dict[str, Any]:
     """Get a one-time link to which another of the person's apps can copy a file that is to be sent on WhatsApp.
 
-    Give the link to the copy tool of the app that has the file, then pass the file_id to send_handed_file.
-    Nothing is sent by this. Make one link for each file.
+    Give the link to the copy tool of the app that has the file, then pass the file_id to send_handed_file,
+    with the sha256 that the copy tool answered with. Nothing is sent by this. Make one link for each file.
 
     Returns:
         A dictionary with success, link, file_id and when both end
@@ -979,23 +979,27 @@ def create_handed_file_link() -> dict[str, Any]:
 
 
 async def send_handed_file(
-    file_id: str, recipient: str, ctx: Context, message: str = ""
+    file_id: str, recipient: str, ctx: Context, message: str = "", sha256: str = "", after_asking: bool = False
 ) -> dict[str, Any] | types.InputRequiredResult:
     """Send a file that another app copied to a link from create_handed_file_link, to one person or group.
 
     This app itself asks the person in the chat before anything goes, so call it straight away and do not ask
     them separately. It needs a Claude app that can show the question, and never works in a run with nobody
-    there. Never send it again after an unclear answer.
+    there. Never send it again by yourself after an unclear answer.
 
     Args:
         file_id: The file_id that create_handed_file_link answered with
         recipient: A phone number with its country code, a person's JID or a group's JID
         message: Optional text that goes with the file, shown whole in the question
+        sha256: Needed: the file's SHA-256 (hex) as the app that copied it reported in its answer. Never take
+                it from this app's answers about the link. A file that differs is deleted and not asked about.
+        after_asking: Only for a file whose earlier send ended unclear: true once you have looked with
+                list_messages that it did not go out and the user said to send it again.
 
     Returns:
         A dictionary with success, status (sent, not_sent or unclear) and what to do next
     """
-    return await _off_loop(handed.send, ctx, file_id, recipient, message)
+    return await _off_loop(handed.send, ctx, file_id, recipient, message, sha256, after_asking)
 
 
 def register_handover_tools(server: MCPServer) -> None:
