@@ -187,7 +187,7 @@ func handleReceipt(client *whatsmeow.Client, messageStore *MessageStore, v *even
 	}
 	for _, id := range v.MessageIDs {
 		if err := messageStore.UpsertReceipt(string(id), chat.String(), recipient.String(), fold.String(), v.Type, v.Timestamp); err != nil {
-			logger.Warnf("Failed to store receipt for %s: %v", id, err)
+			logger.Warnf("Failed to store receipt for %q: %v", id, err)
 		}
 	}
 }

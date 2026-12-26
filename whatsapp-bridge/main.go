@@ -1496,7 +1496,7 @@ func handleMessageRevoke(messageStore *MessageStore, msg *waProto.Message, chatJ
 	}
 	deletedAt := time.Unix(eventTimestamp, 0)
 	if err := messageStore.MarkMessageDeleted(targetID, chatJID, deletedAt); err != nil {
-		logger.Warnf("Failed to mark message %s in %s as deleted: %v", targetID, chatJID, err)
+		logger.Warnf("Failed to mark message %q in %s as deleted: %v", targetID, chatJID, err)
 	}
 }
 
@@ -2190,7 +2190,7 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	if !msg.Info.IsFromMe && msg.Info.Chat.Server != "g.us" && strings.TrimSpace(msg.Info.PushName) != "" {
 		pushName := strings.TrimSpace(msg.Info.PushName)
 		if name == "" || name == msg.Info.Chat.User {
-			logger.Infof("Updating chat name from PushName for %s: %s -> %s", chatJID, name, pushName)
+			logger.Infof("Updating chat name from PushName for %s: %q -> %q", chatJID, name, pushName)
 			name = pushName
 		}
 	}
@@ -2200,7 +2200,7 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	// original). See origMsgTime / rememberOriginalTimestamp.
 	msgTimestamp := msg.Info.Timestamp
 	if orig, ok := takeOriginalTimestamp(msg.Info.ID); ok && orig.Before(msgTimestamp) {
-		logger.Infof("Using original pre-retry timestamp for %s: %s (resend `t` was %s)",
+		logger.Infof("Using original pre-retry timestamp for %q:%s (resend `t` was %s)",
 			msg.Info.ID, orig.Format(time.RFC3339), msgTimestamp.Format(time.RFC3339))
 		msgTimestamp = orig
 	}
@@ -2307,7 +2307,7 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 		// on; without it the message exists only downstream. Still forward the
 		// webhook so the text isn't lost, but say so loudly and skip media
 		// downloads, which look the row up by ID and would only fail again.
-		logger.Errorf("Failed to store message %s in %s (webhook still sent, media not downloaded): %v",
+		logger.Errorf("Failed to store message %q in %s (webhook still sent, media not downloaded): %v",
 			msg.Info.ID, chatJID, err)
 	}
 
@@ -2328,7 +2328,7 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	var imageDownloadPath string
 	imageMimeType := msg.Message.GetImageMessage().GetMimetype()
 	if mediaType == "image" && url != "" && len(mediaKey) > 0 && shouldForward && stored && shouldDownload {
-		logger.Infof("Downloading image media for message %s (synchronous)", msg.Info.ID)
+		logger.Infof("Downloading image media for message %q (synchronous)", msg.Info.ID)
 		success, _, _, dlPath, dlErr := downloadMediaForMessage(client, messageStore, msg.Info.ID, chatJID)
 		if success && dlErr == nil {
 			imageDownloadPath = dlPath
@@ -2344,9 +2344,9 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 			if imageMimeType == "" {
 				imageMimeType = "application/octet-stream"
 			}
-			logger.Infof("✅ Image downloaded: %s (%s)", dlPath, imageMimeType)
+			logger.Infof("✅ Image downloaded: %q (%s)", dlPath, imageMimeType)
 		} else {
-			logger.Warnf("❌ Image download failed: %v", dlErr)
+			logger.Warnf("❌ Image download failed: %q", dlErr)
 			// Fall back to async download so media is cached for future MCP tool calls
 			scheduleMediaDownload(func() {
 				_, _, _, _, _ = downloadMediaForMessage(client, messageStore, msg.Info.ID, chatJID)
@@ -2354,13 +2354,13 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 		}
 	} else if mediaType != "" && url != "" && len(mediaKey) > 0 && stored && shouldDownload {
 		// Media that is not included in a webhook payload: async download for caching.
-		logger.Infof("Auto-downloading %s media for message %s", mediaType, msg.Info.ID)
+		logger.Infof("Auto-downloading %s media for message %q", mediaType, msg.Info.ID)
 		scheduleMediaDownload(func() {
 			success, _, _, downloadPath, err := downloadMediaForMessage(client, messageStore, msg.Info.ID, chatJID)
 			if success && err == nil {
-				logger.Infof("✅ Auto-downloaded media: %s", downloadPath)
+				logger.Infof("✅ Auto-downloaded media: %q", downloadPath)
 			} else {
-				logger.Warnf("❌ Auto-download failed: %v", err)
+				logger.Warnf("❌ Auto-download failed: %q", err)
 			}
 		})
 	}
@@ -2394,9 +2394,9 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 
 		// Log based on message type
 		if mediaType != "" {
-			fmt.Printf("[%s] %s %s: [%s: %s] %s\n", timestamp, direction, sender, mediaType, filename, content)
+			fmt.Printf("[%s] %s %s: [%s: %q] %q\n", timestamp, direction, sender, mediaType, filename, content)
 		} else if content != "" {
-			fmt.Printf("[%s] %s %s: %s\n", timestamp, direction, sender, content)
+			fmt.Printf("[%s] %s %s: %q\n", timestamp, direction, sender, content)
 		}
 	}
 }
@@ -2577,7 +2577,7 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 	// Check if file already exists
 	if _, err := os.Stat(localPath); err == nil {
 		// File exists, return it
-		fmt.Printf("📁 File already exists: %s\n", absPath)
+		fmt.Printf("📁 File already exists: %q\n", absPath)
 		return true, mediaType, filename, absPath, nil
 	}
 
@@ -2589,7 +2589,7 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 		return false, "", "", "", errChatFileTooLarge
 	}
 
-	fmt.Printf("Attempting to download media for message %s in chat %s...\n", messageID, chatJID)
+	fmt.Printf("Attempting to download media for message %q in chat %q...\n", messageID, chatJID)
 
 	// Extract direct path from URL
 	directPath := extractDirectPathFromURL(url)
@@ -2643,7 +2643,7 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 		*written = created
 	}
 
-	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
+	fmt.Printf("Successfully downloaded %s media to %q (%d bytes)\n", mediaType, absPath, len(mediaData))
 	return true, mediaType, filename, absPath, nil
 }
 
@@ -2935,7 +2935,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 		}
 		if err := messageStore.MarkChatRead(req.ChatJID, localReadAt); err != nil {
 			// Receipt already sent; log but still report success to the caller.
-			fmt.Printf("Warning: failed to persist local read marker for %s: %v\n", req.ChatJID, err)
+			fmt.Printf("Warning: failed to persist local read marker for %q: %v\n", req.ChatJID, err)
 		}
 
 		_ = json.NewEncoder(w).Encode(SendMessageResponse{Success: true, Message: "Messages marked as read"})
@@ -3029,7 +3029,7 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 		}
 
 		// Log download request for debugging
-		fmt.Printf("📥 Download request: message_id=%s chat_jid=%s\n", req.MessageID, req.ChatJID)
+		fmt.Printf("📥 Download request: message_id=%q chat_jid=%q\n", req.MessageID, req.ChatJID)
 
 		// Download the media
 		written := false
@@ -3474,21 +3474,21 @@ func main() {
 			if err := messageStore.MarkCallAnswered(v.CallID, callChatJID(v.BasicCallMeta)); err != nil {
 				logger.Warnf("Failed to mark call answered: %v", err)
 			} else {
-				logger.Infof("Call answered: id=%s", v.CallID)
+				logger.Infof("Call answered: id=%q", v.CallID)
 			}
 
 		case *events.CallReject:
 			if err := messageStore.MarkCallRejected(v.CallID, callChatJID(v.BasicCallMeta)); err != nil {
 				logger.Warnf("Failed to mark call rejected: %v", err)
 			} else {
-				logger.Infof("Call rejected: id=%s", v.CallID)
+				logger.Infof("Call rejected: id=%q", v.CallID)
 			}
 
 		case *events.CallTerminate:
 			if err := messageStore.MarkCallTerminated(v.CallID, callChatJID(v.BasicCallMeta), v.Reason, v.Timestamp); err != nil {
 				logger.Warnf("Failed to mark call terminated: %v", err)
 			} else {
-				logger.Infof("Call terminated: id=%s reason=%q", v.CallID, v.Reason)
+				logger.Infof("Call terminated: id=%q reason=%q", v.CallID, v.Reason)
 			}
 
 		case *events.Connected:
@@ -3584,7 +3584,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 		!isSelfUser(client, jid.User) && isSelfUser(client, existingName)
 	if err == nil && existingName != "" && !isPlaceholderChatName(existingName, jid) && !badSelfName {
 		// Chat exists with a name, use that
-		logger.Infof("Using existing chat name for %s: %s", chatJID, existingName)
+		logger.Infof("Using existing chat name for %s: %q", chatJID, existingName)
 		return existingName
 	}
 
@@ -3637,7 +3637,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 			}
 		}
 
-		logger.Infof("Using group name: %s", name)
+		logger.Infof("Using group name: %q", name)
 	} else {
 		// This is an individual contact
 		logger.Infof("Getting name for contact: %s", chatJID)
@@ -3658,7 +3658,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 			}
 		}
 
-		logger.Infof("Using contact name: %s", name)
+		logger.Infof("Using contact name: %q", name)
 	}
 
 	return name
@@ -3683,7 +3683,7 @@ func lookupLocalContactName(client *whatsmeow.Client, messageStore *MessageStore
 	).Scan(&localName)
 	if err == nil {
 		if localName != "" {
-			logger.Infof("Using local contact name for %s: %s", chatJID, localName)
+			logger.Infof("Using local contact name for %s: %q", chatJID, localName)
 		}
 		return localName
 	}
@@ -3745,7 +3745,7 @@ func handleCallOffer(client *whatsmeow.Client, messageStore *MessageStore, meta 
 	if isFromMe {
 		direction = "outgoing"
 	}
-	logger.Infof("%s %s: id=%s type=%s from=%s chat=%s",
+	logger.Infof("%s %s: id=%q type=%s from=%s chat=%s",
 		kind, direction, meta.CallID, callType, fromJID, chatJID)
 }
 
@@ -3891,7 +3891,7 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 				}
 
 				// Log the message content for debugging
-				logger.Infof("Message content: %v, Media Type: %v", content, mediaType)
+				logger.Infof("Message content: %q, Media Type: %v", content, mediaType)
 
 				// Skip messages with no content and no media
 				if content == "" && mediaType == "" {
@@ -3977,10 +3977,10 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 					syncedCount++
 					// Log successful message storage
 					if mediaType != "" {
-						logger.Infof("Stored message: [%s] %s -> %s: [%s: %s] %s",
+						logger.Infof("Stored message: [%s] %s -> %s: [%s: %q] %q",
 							msgTimestamp.Format("2006-01-02 15:04:05"), sender, chatJID, mediaType, filename, content)
 					} else {
-						logger.Infof("Stored message: [%s] %s -> %s: %s",
+						logger.Infof("Stored message: [%s] %s -> %s: %q",
 							msgTimestamp.Format("2006-01-02 15:04:05"), sender, chatJID, content)
 					}
 				}
