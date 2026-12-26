@@ -2113,24 +2113,31 @@ def renew_chat_file(path: str | Path) -> None:
         print(f"A chat file could not be touched: {e.strerror}", file=sys.stderr)
 
 
-def discard_chat_file(path: str | Path) -> None:
-    """Delete a file in a chat's folder of the store. Anything else, a link too, is left where it is."""
+def discard_chat_file(path: str | Path) -> bool:
+    """Delete a file in a chat's folder of the store. Anything else, a link too, is left where it is.
+
+    False when the file was to be deleted and could not be.
+    """
     file = Path(path)
     try:
         if not file.is_symlink() and file.is_file() and _in_media_folder(file):
             file.unlink(missing_ok=True)
     except OSError as e:
         print(f"A chat file could not be deleted: {e.strerror}", file=sys.stderr)
+        return False
+    return True
 
 
-def sweep_chat_files(age: float) -> None:
-    """Delete the files in the chats' folders that are age seconds old or older."""
+def sweep_chat_files(age: float) -> list[Path]:
+    """Delete the files in the chats' folders that are age seconds old or older. Returns those that would not go."""
+    stuck = []
     for chat in Path(MESSAGES_DB_PATH).resolve().parent.iterdir():
         if "@" not in chat.name or chat.is_symlink() or not chat.is_dir():
             continue
         try:
             for file in chat.iterdir():
-                if time.time() - file.lstat().st_mtime >= age:
-                    discard_chat_file(file)
+                if time.time() - file.lstat().st_mtime >= age and not discard_chat_file(file):
+                    stuck.append(file)
         except OSError as e:
             print(f"A chat's folder could not be cleared: {e.strerror}", file=sys.stderr)
+    return stuck

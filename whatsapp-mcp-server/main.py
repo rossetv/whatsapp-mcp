@@ -1091,15 +1091,25 @@ def _note_old_uploads() -> None:
                 and not uploads.is_sent(uploads.send_folder(Path(tickets)), path)
             ):
                 continue
-            with contextlib.suppress(OSError):
-                if time.time() - path.lstat().st_mtime >= _OLD_SECONDS:
-                    _told_old.add(folder)
-                    when = datetime.now(UTC).isoformat(timespec="seconds")
-                    print(f"{when} waiting copy too old", file=sys.stderr, flush=True)
+            _note_if_old(path, folder)
+
+
+def _note_if_old(path: Path, told_as: Path) -> None:
+    """The one line about a file that should be gone, once for told_as, without saying which it is."""
+    with contextlib.suppress(OSError):
+        if told_as not in _told_old and time.time() - path.lstat().st_mtime >= _OLD_SECONDS:
+            _told_old.add(told_as)
+            when = datetime.now(UTC).isoformat(timespec="seconds")
+            print(f"{when} waiting copy too old", file=sys.stderr, flush=True)
+
+
+def _sweep_chats(keep: int) -> None:
+    for path in sweep_chat_files(keep):
+        _note_if_old(path, path)
 
 
 def _tidy_once(keep: int) -> None:
-    for step in (functools.partial(sweep_chat_files, keep) if keep else None, _note_old_uploads):
+    for step in (functools.partial(_sweep_chats, keep) if keep else None, _note_old_uploads):
         try:
             if step:
                 step()

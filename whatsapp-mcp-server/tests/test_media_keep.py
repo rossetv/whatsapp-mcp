@@ -213,6 +213,25 @@ def test_a_waiting_copy_that_outstays_its_time_is_logged_once_without_a_name(tmp
     assert len(lines) == 2 and all(line.endswith(" waiting copy too old") for line in lines)
 
 
+def test_a_chat_file_that_cannot_be_deleted_is_logged_once_without_a_name_when_old(store, monkeypatch, capsys):
+    monkeypatch.setattr(main, "_told_old", set())
+    monkeypatch.delenv("WHATSAPP_MEDIA_ROOTS", raising=False)
+    monkeypatch.delenv("WHATSAPP_SEND_FILES", raising=False)
+    path = chat_file(store, "secret-name.pdf", age=16 * 60)
+    path.parent.chmod(0o500)  # nothing in it can be deleted
+    try:
+        main._tidy_once(15 * 60)
+        assert "waiting copy too old" not in capsys.readouterr().err
+        os.utime(path, (time.time() - 17 * 60,) * 2)
+        main._tidy_once(15 * 60)
+        main._tidy_once(15 * 60)
+    finally:
+        path.parent.chmod(0o700)
+
+    said = capsys.readouterr().err
+    assert said.count(" waiting copy too old\n") == 1 and "secret-name" not in said and CHAT not in said
+
+
 @pytest.mark.parametrize("tool", ["download_media", "view_media", "transcribe_audio"])
 async def test_the_bridges_refusal_of_a_large_file_reaches_the_caller(store, monkeypatch, tool):
     refusal = Mock(status_code=413)
