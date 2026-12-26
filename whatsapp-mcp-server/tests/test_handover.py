@@ -1,3 +1,4 @@
+import hashlib
 import socket
 import threading
 from datetime import datetime, timedelta, timezone
@@ -85,6 +86,7 @@ def test_a_taken_file_arrives_once_with_the_contract_headers_and_no_proxy(app, f
     outcome = handover.copy_file(server.targets, LINK, file, "Garantia n\u00ba 1.pdf", since)
 
     assert (outcome.result, outcome.status, outcome.answer) == ("taken", 201, '{"id":7,"echo":"[code]"}')
+    assert outcome.sha256 == hashlib.sha256(b"the file's bytes").hexdigest()
     assert server.body == b"the file's bytes"
     assert server.connections == 1
     lines = server.head.decode().split("\r\n")
@@ -162,6 +164,7 @@ def test_no_clear_answer_after_the_file_went_out_is_unclear(app, file, reply):
     outcome = handover.copy_file(server.targets, LINK, file, "a.pdf", None)
 
     assert outcome.result == "unclear"
+    assert outcome.sha256 == hashlib.sha256(b"the file's bytes").hexdigest()
     assert server.connections == 1
     assert (
         "Do not copy it again now. Wait a minute, then look in that app. If the file is there, stop. If it is not, "

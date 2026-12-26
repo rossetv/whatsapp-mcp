@@ -8,7 +8,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1407,6 +1409,10 @@ _NOT_THE_UPLOAD = (
     "The file is not the one that was uploaded: its SHA-256 is different. Nothing was sent. "
     "Do not send it without its sha256: make a new link and upload it again."
 )
+_ASK_FIRST = (
+    "An earlier send of this file ended unclear, so it may have gone out. Nothing was sent now. Look with "
+    "list_messages whether it went out, ask the person, and only then call again with after_asking=true."
+)
 
 
 def _never_reached(error: requests.RequestException) -> bool:
@@ -1473,7 +1479,48 @@ def send_message(
         return False, f"Unexpected error: {str(e)}", None
 
 
-def send_file(recipient: str, media_path: str, caption: str = "", sha256: str = "") -> tuple[bool, str, str | None]:
+def _send_once(
+    send: Callable[[str, str], tuple[bool, str, str | None]], media_path: str, sha256: str, after_asking: bool
+) -> tuple[bool, str, str | None]:
+    """Run send(media_path, sha256) and see to the copy afterwards.
+
+    An uploaded file goes only as the file its link was made for, and after an unclear end only when asked to again.
+    """
+    tickets = Path(os.getenv("WHATSAPP_UPLOAD_TICKETS", ""))
+    # Resolved, so that no other spelling of the path passes for something else than an upload.
+    real = os.path.realpath(media_path)
+    upload = (
+        bool(os.getenv("WHATSAPP_UPLOAD_TICKETS"))
+        and os.path.isabs(media_path)
+        and uploads.FILE_ID.fullmatch(Path(real).parent.name)
+    )
+    if upload:
+        promised = uploads.upload_ticket(tickets, real)
+        if promised is None:
+            return False, NOWHERE, None
+        if not after_asking and uploads.is_unclear(tickets, real):
+            return False, _ASK_FIRST, None
+        if sha256 and sha256.lower() != promised[1]:
+            return False, _NOT_THE_UPLOAD, None
+        sha256 = promised[1]
+
+    success, message, message_id = send(media_path, sha256)
+    # Nothing from here on may turn a send that happened into a failure.
+    try:
+        if upload and success:
+            uploads.mark_sent(tickets, real)
+        elif upload and MAYBE in message:
+            uploads.mark_unclear(tickets, real)
+        if success and media_keep_seconds():
+            discard_chat_file(media_path)
+    except (OSError, ValueError) as e:
+        print(f"A sent file's copy could not be seen to: {type(e).__name__}", file=sys.stderr)
+    return success, message, message_id
+
+
+def send_file(
+    recipient: str, media_path: str, caption: str = "", sha256: str = "", after_asking: bool = False
+) -> tuple[bool, str, str | None]:
     """Send a media file (image, video, document) with an optional caption.
 
     The bridge populates the WA media-message Caption field from `message`, so
@@ -1489,13 +1536,15 @@ def send_file(recipient: str, media_path: str, caption: str = "", sha256: str = 
         if not media_path:
             return False, "Media path must be provided", None
 
-        payload = {"recipient": recipient, "media_path": media_path}
-        if caption:
-            payload["message"] = caption
-        if sha256:
-            payload["sha256"] = sha256
+        def post(path: str, digest: str) -> tuple[bool, str, str | None]:
+            payload = {"recipient": recipient, "media_path": path}
+            if caption:
+                payload["message"] = caption
+            if digest:
+                payload["sha256"] = digest
+            return _post_send(payload)
 
-        return _post_send(payload)
+        return _send_once(post, media_path, sha256, after_asking)
 
     except Exception as e:
         return False, f"Unexpected error: {str(e)}", None
@@ -1516,7 +1565,16 @@ def _copy_hashing(media_path: str) -> tuple[str, str]:
     return copy.name, digest.hexdigest()
 
 
-def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> tuple[bool, str, str | None]:
+def send_audio_message(
+    recipient: str, media_path: str, sha256: str = "", after_asking: bool = False
+) -> tuple[bool, str, str | None]:
+    try:
+        return _send_once(lambda path, digest: _send_audio(recipient, path, digest), media_path, sha256, after_asking)
+    except Exception as e:
+        return False, f"Unexpected error: {str(e)}", None
+
+
+def _send_audio(recipient: str, media_path: str, sha256: str) -> tuple[bool, str, str | None]:
     try:
         # Validate input
         if not recipient:
@@ -1692,6 +1750,10 @@ def mark_messages_read(
         return False, f"Unexpected error: {str(e)}"
 
 
+class NotFetchedError(Exception):
+    """A file the bridge will never fetch, in the bridge's words."""
+
+
 def download_media(message_id: str, chat_jid: str) -> str | None:
     """Download media from a message and return the local file path, or None. See fetch_media."""
     return fetch_media(message_id, chat_jid)[0]
@@ -1710,6 +1772,7 @@ def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
 
     Raises:
         TimeoutError: when WhatsApp was too slow with a file that may still be there
+        NotFetchedError: when the bridge will never fetch this file
     """
     try:
         url = f"{WHATSAPP_API_BASE_URL}/download"
@@ -1719,6 +1782,12 @@ def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
 
         if response.status_code == 504:
             raise requests.ReadTimeout(response.text)
+        if response.status_code == 413:
+            try:
+                reason = str(response.json()["message"])
+            except (ValueError, KeyError, TypeError):
+                reason = "Failed to download media: it is too large, so it is not fetched"
+            raise NotFetchedError(reason)
         if response.status_code == 200:
             result = response.json()
             if result.get("success", False):
@@ -1732,6 +1801,8 @@ def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
             print(f"Error: HTTP {response.status_code}")
             return None, False
 
+    except NotFetchedError:
+        raise
     except requests.ReadTimeout as e:
         raise TimeoutError("WhatsApp did not deliver the file in time; try again later") from e
     except requests.RequestException as e:
@@ -1938,6 +2009,8 @@ def media_for_handover(message_id: str, chat_jid: str) -> Media:
         path, fetched = fetch_media(message_id, chat_jid)
     except TimeoutError as e:
         raise HandoverError(f"{e}. If that fails too, skip this file and report it.") from e
+    except NotFetchedError as e:
+        raise HandoverError(f"{e}. Skip this file and report it.") from e
     if not path or not _in_media_folder(Path(path)) or not os.path.isfile(path):
         raise HandoverError(
             "The file could not be fetched: WhatsApp may no longer keep it, or the bridge is not running. "
@@ -2006,3 +2079,36 @@ def delete_fetched_media(media: Media) -> None:
         path.unlink(missing_ok=True)
     except OSError as e:
         print(f"A fetched file could not be deleted: {e.strerror}", file=sys.stderr)
+
+
+def media_keep_seconds() -> int:
+    """How long a chat's file stays, or 0 to keep it for good. Raises ValueError for a setting that is no number."""
+    minutes = os.getenv("WHATSAPP_MEDIA_KEEP_MINUTES", "").strip()
+    if not minutes:
+        return 0
+    if not re.fullmatch(r"[1-9][0-9]{0,5}", minutes):
+        raise ValueError(f"Invalid WHATSAPP_MEDIA_KEEP_MINUTES={minutes!r}; it must be a number of minutes")
+    return int(minutes) * 60
+
+
+def discard_chat_file(path: str | Path) -> None:
+    """Delete a file in a chat's folder of the store. Anything else, a link too, is left where it is."""
+    file = Path(path)
+    try:
+        if not file.is_symlink() and file.is_file() and _in_media_folder(file):
+            file.unlink(missing_ok=True)
+    except OSError as e:
+        print(f"A chat file could not be deleted: {e.strerror}", file=sys.stderr)
+
+
+def sweep_chat_files(age: float) -> None:
+    """Delete the files in the chats' folders that are age seconds old or older."""
+    for chat in Path(MESSAGES_DB_PATH).resolve().parent.iterdir():
+        if "@" not in chat.name or chat.is_symlink() or not chat.is_dir():
+            continue
+        try:
+            for file in chat.iterdir():
+                if time.time() - file.lstat().st_mtime >= age:
+                    discard_chat_file(file)
+        except OSError as e:
+            print(f"A chat's folder could not be cleared: {e.strerror}", file=sys.stderr)

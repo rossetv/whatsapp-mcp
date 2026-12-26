@@ -78,7 +78,7 @@ def test_each_socket_takes_only_its_own_kind_of_ticket_and_a_finished_file_goes(
             assert process.poll() is None and time.time() < deadline, "the server did not start"
             time.sleep(0.05)
         with client_of(address) as public, client_of(send_address) as inside:
-            ordinary, _ = uploads.create_ticket(tickets, "plain.pdf")
+            ordinary, _ = uploads.create_ticket(tickets, "plain.pdf", len(PDF), hashlib.sha256(PDF).hexdigest())
             code, file_id, _ = uploads.create_send_ticket(tickets)
             unknown = public.post("/drop", content=PDF, headers=headers("A" * 43))
             for client, token in ((public, code), (inside, ordinary)):
@@ -186,9 +186,9 @@ async def test_content_that_does_not_match_the_name_is_refused_and_gone(app):
     client, tickets, files = app
     code, file_id, _ = uploads.create_send_ticket(tickets)
     assert (await client.post("/drop", content=b"<html>", headers=headers(code))).status_code == 415
-    [folder] = files.iterdir()
-    assert list(folder.iterdir()) == []
-    assert uploads.read_send_file(tickets, files, file_id) == (SendState.UNKNOWN, None)
+    assert list(files.iterdir()) == []
+    # A try that stored nothing gives the link back.
+    assert uploads.read_send_file(tickets, files, file_id) == (SendState.NOT_ARRIVED, None)
 
 
 async def test_only_so_many_wait_at_once_and_the_one_turned_away_keeps_its_link(app):
@@ -196,8 +196,8 @@ async def test_only_so_many_wait_at_once_and_the_one_turned_away_keeps_its_link(
     waiting = [await hand_over(app) for _ in range(upload_server.MAX_WAITING)]
     code, _, _ = uploads.create_send_ticket(tickets)
     full = await client.post("/drop", content=PDF, headers=headers(code))
-    assert full.status_code == 503 and "15 minutes" in full.json()["error"]
-    assert "retry-after" not in full.headers  # no other app should be told a time the words do not say
+    assert full.status_code == 503 and "15 minutes" in full.json()["message"]
+    assert (full.json()["error"], full.headers["retry-after"]) == ("busy", "10")
     uploads.finish_send_file(tickets, waiting[0])
     upload_server.sweep_send(tickets, files)
     assert (await client.post("/drop", content=PDF, headers=headers(code))).status_code == 201
@@ -244,7 +244,7 @@ async def test_a_file_is_deleted_when_its_time_is_up_unless_claimed_and_then_not
 
 async def test_neither_side_keeps_a_file_through_its_restart(app):
     client, tickets, files = app
-    ordinary, _ = uploads.create_ticket(tickets, "kept.pdf")
+    ordinary, _ = uploads.create_ticket(tickets, "kept.pdf", len(PDF), hashlib.sha256(PDF).hexdigest())
 
     code, file_id, _ = uploads.create_send_ticket(tickets)
     await client.post("/drop", content=PDF, headers=headers(code))
@@ -257,7 +257,7 @@ async def test_neither_side_keeps_a_file_through_its_restart(app):
     assert uploads.read_send_file(tickets, files, file_id) == (SendState.UNKNOWN, None)
     upload_server.sweep_send(tickets, files)
     assert [path for path in files.rglob("*") if path.is_file()] == []
-    assert uploads.read_ticket(tickets, ordinary) == "kept.pdf"
+    assert uploads.read_ticket(tickets, ordinary)["name"] == "kept.pdf"
 
 
 @pytest.mark.parametrize("file_id", ["", "..", "../" * 21 + "x", "A" * 43, "0" * 64])

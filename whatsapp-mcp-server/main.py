@@ -6,6 +6,8 @@ import re
 import signal
 import sys
 import tempfile
+import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,10 +32,15 @@ from whatsapp import (
     MESSAGES_DB_PATH,
     NOWHERE,
     HandoverError,
+    NotFetchedError,
     add_message_statuses,
     delete_fetched_media,
+    discard_chat_file,
+    fetch_media,
     media_for_handover,
+    media_keep_seconds,
     msg_to_dict,
+    sweep_chat_files,
 )
 from whatsapp import (
     download_media as whatsapp_download_media,
@@ -124,7 +131,7 @@ def _tool(
             async with turn or contextlib.nullcontext():
                 try:
                     return await _off_loop(functools.partial(function, **arguments))
-                except TimeoutError as exc:
+                except (TimeoutError, NotFetchedError) as exc:
                     return {"success": False, "message": str(exc)}
 
         server.add_tool(run, annotations=annotations)
@@ -441,7 +448,9 @@ async def _off_loop(send: Callable[..., Any], *args: Any) -> Any:
     return result
 
 
-async def _send_in_turn(send: Callable[..., tuple[bool, str, str | None]], *args: str) -> tuple[bool, str, str | None]:
+async def _send_in_turn(
+    send: Callable[..., tuple[bool, str, str | None]], *args: str | bool
+) -> tuple[bool, str, str | None]:
     """Run a blocking file send off the event loop, once no other file is being sent."""
     try:
         with anyio.fail_after(_TURN_SECONDS):
@@ -562,7 +571,9 @@ _WAITING_FILE = {
 
 
 @mcp.tool()
-async def send_file(recipient: str, media_path: str, caption: str = "", sha256: str = "") -> dict[str, Any]:
+async def send_file(
+    recipient: str, media_path: str, caption: str = "", sha256: str = "", after_asking: bool = False
+) -> dict[str, Any]:
     """Send a file (image, video, document) via WhatsApp, optionally with a caption.
 
     When `caption` is provided, the file and text arrive as a single
@@ -581,7 +592,10 @@ async def send_file(recipient: str, media_path: str, caption: str = "", sha256: 
         caption: Optional text rendered with the file as a caption. Omit for a
                  bare attachment. An audio (.ogg) file takes no caption.
         sha256: Optional SHA-256 of the file as you had it before uploading (hex). A file
-                that differs is not sent. Never take it from the upload's answer.
+                that differs is not sent. Never take it from the upload's answer. An uploaded
+                file is only ever sent with the SHA-256 its link was made for.
+        after_asking: Only for an uploaded file whose earlier send ended unclear: true once you have looked
+                with list_messages that it did not go out and the user said to send it again.
 
     Returns:
         A dictionary with success, a status message and message_id (null on failure
@@ -593,7 +607,7 @@ async def send_file(recipient: str, media_path: str, caption: str = "", sha256: 
 
     # Call the whatsapp_send_file function
     success, status_message, message_id = await _send_in_turn(
-        whatsapp_send_file, recipient, media_path, caption, sha256
+        whatsapp_send_file, recipient, media_path, caption, sha256, after_asking
     )
     if not success:
         status_message += _upload_again_hint(media_path, status_message)
@@ -608,47 +622,57 @@ def _upload_again_hint(media_path: str, answer: str) -> str:
     if not os.getenv("WHATSAPP_UPLOAD_URL") or NOWHERE not in answer or not uploaded:
         return ""
     return (
-        f". An uploaded file is deleted after {uploads.KEEP_SECONDS // 60} minutes: if this was one, make a "
+        f". An uploaded file is deleted after {uploads.WAIT_SECONDS // 60} minutes: if this was one, make a "
         "new link with create_upload_link, upload the file again and send the media_path it answers with."
     )
 
 
-def create_upload_link(filename: str) -> dict[str, Any]:
+def create_upload_link(filename: str, size_bytes: int | None = None, sha256: str = "") -> dict[str, Any]:
     """Get a one-time way to put a picture or file from your own sandbox on this server, so send_file can send it.
 
-    Run the returned command where the file is, then pass the media_path it prints
-    to send_file, with the sha256 the command's sha256sum printed (not the answer's),
-    so that only your file is sent. Uploading sends nothing by itself. Make one link for each file.
+    The link takes only the one file it was made for, so give that file's size and SHA-256. Run the
+    returned command where the file is, then pass the media_path it prints to send_file.
+    Uploading sends nothing by itself. Make one link for each file, and for each recipient.
     A picture must be a JPEG or PNG: convert WebP, HEIC or GIF first.
     An .ogg file must be Ogg Opus.
 
     Args:
         filename: The file's name with its extension, as the recipient should see it
+        size_bytes: The file's size in bytes, as `wc -c < FILE` prints it
+        sha256: The file's SHA-256 (hex), as `sha256sum FILE` prints it
 
     Returns:
         A dictionary with success, the link, the command to run, when it expires, and what is accepted
     """
+    if size_bytes is None or not sha256:
+        return {
+            "success": False,
+            "command": "wc -c < FILE; sha256sum FILE",
+            "message": (
+                "No link was made. Run the command where the file is, with FILE replaced by its path, quoted (on a "
+                "Mac, use shasum -a 256 for sha256sum). Then call create_upload_link again with the first number "
+                "as size_bytes and the 64 hex digits as sha256."
+            ),
+        }
     try:
-        token, expires = uploads.create_ticket(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), filename)
+        token, expires = uploads.create_ticket(
+            Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]), filename, size_bytes, sha256
+        )
     except uploads.UploadError as exc:
         return {"success": False, "message": str(exc)}
-    # The receiver logs the same digits, so a link can be matched to its use. stdout is the protocol's on stdio.
-    print(f"Upload link created: {uploads.ticket_id(token)[:12]}", file=sys.stderr, flush=True)
     url = os.environ["WHATSAPP_UPLOAD_URL"]
     return {
         "success": True,
         "url": f"{url}#{token}",
         "command": (
-            "sha256sum FILE; curl -sS --fail-with-body -w '\\n%{http_code}\\n' -X POST "
+            "curl -sS --fail-with-body -w '\\n%{http_code}\\n' -X POST "
             f"-H 'X-Upload-Token: {token}' --data-binary @FILE '{url}'"
         ),
         "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
         "message": (
-            "Replace FILE in both places with the file's path, quoted, and run the command once. Pass send_file "
-            "the media_path from the answer and the sha256 that sha256sum printed, never the one in the answer "
-            "(on a Mac, use shasum -a 256 for sha256sum). "
-            f"One file of up to {uploads.MAX_BYTES >> 20} MB; it is deleted after "
-            f"{uploads.KEEP_SECONDS // 60} minutes. If the "
+            "Replace FILE with the file's path, quoted, and run the command once. Pass send_file the media_path "
+            f"from the answer. The upload has to start within {uploads.PUBLIC_SECONDS // 60} minutes, the link "
+            f"takes only this file, and it is deleted {uploads.WAIT_SECONDS // 60} minutes after it arrives. If the "
             "request is blocked, ask the user to allow this address in Claude: Settings, Capabilities, "
             "Additional allowed domains. What follows # in the url is the token. It goes in the header, "
             "as in the command: the address alone, without the header, is refused. "
@@ -661,14 +685,18 @@ def create_upload_link(filename: str) -> dict[str, Any]:
     }
 
 
+def _check_address(setting: str, url: str) -> None:
+    """Refuse an address that is not the plain one of an upload server, as it goes into a shell command."""
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?/(drop|whatsapp)", url):
+        raise ValueError(f"Invalid {setting}={url!r}; it must be https://<host>/drop or https://<host>/whatsapp")
+
+
 def register_upload_tool(server: MCPServer) -> None:
     """Offer create_upload_link only where an upload_server is set up."""
     url = os.getenv("WHATSAPP_UPLOAD_URL", "")
     if not url:
         return
-    # The address goes into a shell command.
-    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?/drop", url):
-        raise ValueError(f"Invalid WHATSAPP_UPLOAD_URL={url!r}; it must be https://<host>/drop")
+    _check_address("WHATSAPP_UPLOAD_URL", url)
     if not os.path.isdir(os.getenv("WHATSAPP_UPLOAD_TICKETS", "")):
         raise ValueError("WHATSAPP_UPLOAD_TICKETS must be a folder when WHATSAPP_UPLOAD_URL is set")
     # One at a time, since making a link counts and clears the others.
@@ -676,7 +704,9 @@ def register_upload_tool(server: MCPServer) -> None:
 
 
 @mcp.tool()
-async def send_audio_message(recipient: str, media_path: str, sha256: str = "") -> dict[str, Any]:
+async def send_audio_message(
+    recipient: str, media_path: str, sha256: str = "", after_asking: bool = False
+) -> dict[str, Any]:
     """Send an audio file (AAC, AMR, FLAC, M4A, Matroska, MP3, Ogg or WAV) as a WhatsApp voice message. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.
 
     If the call times out or is cancelled, the message may still go out. It shows in list_messages only once
@@ -688,6 +718,8 @@ async def send_audio_message(recipient: str, media_path: str, sha256: str = "") 
         media_path: The absolute path to the audio file to send (will be converted to Opus .ogg if it's not a .ogg file)
         sha256: Optional SHA-256 of the file as you had it before uploading (hex). A file
                 that differs is not sent. Never take it from the upload's answer.
+        after_asking: Only for an uploaded file whose earlier send ended unclear: true once you have looked
+                with list_messages that it did not go out and the user said to send it again.
 
     Returns:
         A dictionary with success, a status message and message_id (null on failure
@@ -696,7 +728,7 @@ async def send_audio_message(recipient: str, media_path: str, sha256: str = "") 
     if handed.is_waiting(media_path):
         return _WAITING_FILE
     success, status_message, message_id = await _send_in_turn(
-        whatsapp_audio_voice_message, recipient, media_path, sha256
+        whatsapp_audio_voice_message, recipient, media_path, sha256, after_asking
     )
     if not success:
         status_message += _upload_again_hint(media_path, status_message)
@@ -706,6 +738,8 @@ async def send_audio_message(recipient: str, media_path: str, sha256: str = "") 
 @_tool(_media_turn)
 def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
     """Download media from a WhatsApp message and get the local file path.
+
+    The server may delete the file once it was sent, or some minutes after the download.
 
     Args:
         message_id: The ID of the message containing the media
@@ -750,10 +784,12 @@ def view_media(
     except media_preview.PreviewError as exc:
         return {"success": False, "message": str(exc)}
 
-    file_path = whatsapp_download_media(message_id, chat_jid)
+    file_path, fetched = fetch_media(message_id, chat_jid)
     if not file_path:
         return {"success": False, "message": "Failed to download media"}
 
+    # A file this call fetched only to show it does not outlive the call.
+    used_up = fetched and media_keep_seconds()
     try:
         if media_preview.ffmpeg_available():
             with tempfile.TemporaryDirectory() as work_dir:
@@ -764,7 +800,10 @@ def view_media(
             media_preview.check_viewable(file_path)
             data, image_format = whatsapp_preview_media(message_id, chat_jid, max_dimension), "jpeg"
     except media_preview.PreviewError as exc:
-        return {"success": False, "message": str(exc), "file_path": file_path}
+        return {"success": False, "message": str(exc), **({} if used_up else {"file_path": file_path})}
+    finally:
+        if used_up:
+            discard_chat_file(file_path)
 
     return Image(data=data, format=image_format)
 
@@ -802,9 +841,21 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
             # WhatsApp expires media server-side after a few weeks, so the file has to be on disk. In the media
             # turn: a copy to another app deletes what it saved, and must not do so between this look and its use.
             async with _media_turn:
-                file_path = await _off_loop(whatsapp_download_media, message_id, chat_jid)
-            return await _off_loop(_transcribe_audio, message_id, chat_jid, file_path)
-        except TimeoutError as exc:
+                # Not _off_loop: a cancelled call must still learn what was fetched, to delete it.
+                file_path, fetched = await anyio.to_thread.run_sync(fetch_media, message_id, chat_jid)
+            used_up = file_path and fetched and media_keep_seconds()
+            try:
+                answer = await _off_loop(_transcribe_audio, message_id, chat_jid, file_path)
+            finally:
+                if used_up:
+                    # In the media turn, so that no copy to another app is reading the file.
+                    with anyio.CancelScope(shield=True):
+                        async with _media_turn:
+                            discard_chat_file(file_path)
+            if used_up:
+                answer.pop("file_path", None)
+            return answer
+        except (TimeoutError, NotFetchedError) as exc:
             return {"success": False, "message": str(exc)}
 
 
@@ -867,7 +918,8 @@ def copy_media_to_app(message_id: str, chat_jid: str, link: str) -> dict[str, An
         link: The one-time upload link, unchanged
 
     Returns:
-        A dictionary with success, result (taken, refused, not_sent or unclear) and what to do next
+        A dictionary with success, result (taken, refused, not_sent or unclear), what to do next and, where
+        the app may have the file, its sha256
     """
     targets = resolve_handover(os.getenv("WHATSAPP_HANDOVER"))
     # Refused before anything is fetched from WhatsApp.
@@ -895,7 +947,14 @@ def _handed_over(outcome: handover.Outcome) -> dict[str, Any]:
         answer["wait_seconds"] = outcome.wait
     if outcome.answer:
         answer["app_answer"] = outcome.answer
+    if outcome.sha256:
+        answer["sha256"] = outcome.sha256
     return answer
+
+
+def _handed_url() -> str:
+    """Where a link for another app points: the address for uploads, unless apps have one of their own."""
+    return os.getenv("WHATSAPP_HANDED_URL") or os.environ["WHATSAPP_UPLOAD_URL"]
 
 
 def create_handed_file_link() -> dict[str, Any]:
@@ -913,7 +972,7 @@ def create_handed_file_link() -> dict[str, Any]:
         return {"success": False, "message": str(exc)}
     return {
         "success": True,
-        "link": f"{os.environ['WHATSAPP_UPLOAD_URL']}#{code}",
+        "link": f"{_handed_url()}#{code}",
         "file_id": file_id,
         "expires": datetime.fromtimestamp(expires, UTC).isoformat(timespec="seconds"),
     }
@@ -950,6 +1009,7 @@ def register_handover_tools(server: MCPServer) -> None:
         return
     if not (os.path.isabs(folder) and os.path.isdir(folder)):
         raise ValueError("WHATSAPP_SEND_FILES must be the absolute path of a folder")
+    _check_address("WHATSAPP_HANDED_URL", _handed_url())
     uploads.clear_send_tickets(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]))
     # One at a time, since making a link counts and clears the others.
     _tool(anyio.Lock(), server, types.ToolAnnotations(read_only_hint=False, destructive_hint=False))(
@@ -983,6 +1043,52 @@ async def _serve_http(host: str, port: int, check: access.AccessCheck | None = N
     await uvicorn.Server(config).serve()
 
 
+_TIDY_SECONDS = 60
+_OLD_SECONDS = 17 * 60  # a waiting copy still there at this age should have gone
+_told_old: set[Path] = set()
+
+
+def _note_old_uploads() -> None:
+    """Say once that a waiting copy has outstayed its time, without saying which.
+
+    Said from here too, as upload_server, which deletes them, says nothing when it is down.
+    """
+    roots = os.getenv("WHATSAPP_MEDIA_ROOTS", "").split(os.pathsep) + [os.getenv("WHATSAPP_SEND_FILES", "")]
+    for root in filter(None, roots):
+        for path in Path(root).glob("*/*"):
+            folder = path.parent
+            if folder in _told_old or path.name == uploads.RECORD or not uploads.FILE_ID.fullmatch(folder.name):
+                continue
+            with contextlib.suppress(OSError):
+                if time.time() - path.lstat().st_mtime >= _OLD_SECONDS:
+                    _told_old.add(folder)
+                    when = datetime.now(UTC).isoformat(timespec="seconds")
+                    print(f"{when} waiting copy too old", file=sys.stderr, flush=True)
+
+
+def _tidy_once(keep: int) -> None:
+    for step in (functools.partial(sweep_chat_files, keep) if keep else None, _note_old_uploads):
+        try:
+            if step:
+                step()
+        except Exception as exc:  # the next round has to come all the same
+            print(f"Tidying up failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+
+def start_tidying() -> None:
+    """Now and each minute: delete chat files that are too old, and watch the waiting uploads."""
+    keep = media_keep_seconds()
+    if not keep and not os.getenv("WHATSAPP_UPLOAD_TICKETS"):
+        return
+
+    def tidy() -> None:
+        while True:
+            _tidy_once(keep)
+            time.sleep(_TIDY_SECONDS)
+
+    threading.Thread(target=tidy, daemon=True).start()
+
+
 def shutdown_handler(signum, frame):
     """Handle shutdown signals gracefully to prevent zombie processes."""
     sys.exit(0)
@@ -1002,6 +1108,7 @@ if __name__ == "__main__":
         transport = resolve_transport(os.getenv("WHATSAPP_MCP_TRANSPORT"))
         register_upload_tool(mcp)
         register_handover_tools(mcp)
+        start_tidying()
         if transport != "stdio":
             host = resolve_host(os.getenv("WHATSAPP_MCP_HOST"))
             port = resolve_port(os.getenv("WHATSAPP_MCP_PORT"))
