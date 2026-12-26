@@ -2103,6 +2103,16 @@ def media_keep_seconds() -> int:
     return int(minutes) * 60
 
 
+def renew_chat_file(path: str | Path) -> None:
+    """Start a chat file's minutes anew, for a path that is being handed out."""
+    file = Path(path)
+    try:
+        if media_keep_seconds() and not file.is_symlink() and file.is_file() and _in_media_folder(file):
+            os.utime(file)
+    except OSError as e:
+        print(f"A chat file could not be touched: {e.strerror}", file=sys.stderr)
+
+
 def discard_chat_file(path: str | Path) -> None:
     """Delete a file in a chat's folder of the store. Anything else, a link too, is left where it is."""
     file = Path(path)

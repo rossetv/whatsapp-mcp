@@ -3,9 +3,12 @@
 import json
 import os
 import sqlite3
+import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import Mock
 
+import anyio
 import pytest
 
 import main
@@ -184,3 +187,109 @@ def test_a_setting_that_is_no_number_of_minutes_is_refused(monkeypatch, value):
     monkeypatch.setenv("WHATSAPP_MEDIA_KEEP_MINUTES", value)
     with pytest.raises(ValueError, match="WHATSAPP_MEDIA_KEEP_MINUTES"):
         main.start_tidying()
+
+
+def test_a_handed_file_that_is_being_sent_is_not_logged_as_old(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(main, "_told_old", set())
+    tickets, files = tmp_path / "tickets", tmp_path / "send-files"
+    (tickets / "send").mkdir(parents=True)
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tickets))
+    monkeypatch.setenv("WHATSAPP_SEND_FILES", str(files))
+    monkeypatch.delenv("WHATSAPP_MEDIA_ROOTS", raising=False)
+    path = files / ("a" * 64) / "a.pdf"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"made up")
+    os.utime(path, (time.time() - 18 * 60,) * 2)
+    (tickets / "send" / f"{'a' * 64}.claim").touch()
+
+    main._note_old_uploads()
+    assert capsys.readouterr().err == ""
+
+    # Sent and still there: that one should have gone.
+    (tickets / "send" / f"{'a' * 64}.done").touch()
+    main._note_old_uploads()
+    assert "waiting copy too old" in capsys.readouterr().err
+
+
+def handed_out(monkeypatch, tool, path):
+    """Call a tool that answers with the path of a file that was on the disk already."""
+    bridge_saves(monkeypatch, path, written=False)
+    if tool == "download_media":
+        monkeypatch.setattr(main, "whatsapp_download_media", lambda *_: str(path))
+        return main.download_media("m1", CHAT)
+    monkeypatch.setattr(media_preview, "ffmpeg_available", lambda: True)
+    monkeypatch.setattr(media_preview, "render_preview", Mock(side_effect=media_preview.PreviewError("unreadable")))
+    return main.view_media("m1", CHAT)
+
+
+@pytest.mark.parametrize("tool", ["download_media", "view_media"])
+def test_a_file_whose_path_is_handed_out_gets_its_minutes_anew(store, monkeypatch, tool):
+    path = chat_file(store, "a.jpg", age=14 * 60)
+
+    assert handed_out(monkeypatch, tool, path)["file_path"] == str(path)
+
+    assert time.time() - path.stat().st_mtime < 60
+
+
+async def test_a_transcribed_file_that_stays_gets_its_minutes_anew(store, monkeypatch):
+    path = chat_file(store, "audio.ogg", age=14 * 60)
+    bridge_saves(monkeypatch, path, written=False)
+    monkeypatch.setattr(transcription, "stored_transcript", lambda *_: None)
+    monkeypatch.setattr(main, "_transcribe_audio", lambda *_: {"success": True, "file_path": str(path)})
+
+    await main.transcribe_audio("m1", CHAT)
+
+    assert time.time() - path.stat().st_mtime < 60
+
+
+@pytest.mark.parametrize("during", ["fetch", "transcription"])
+async def test_a_cancelled_transcription_leaves_no_file(store, monkeypatch, during):
+    path = store / CHAT / "audio.ogg"
+    entered, go_on = threading.Event(), threading.Event()
+
+    def hold(stage):
+        if stage == during:
+            entered.set()
+            assert go_on.wait(5)
+
+    def fetch(*_):
+        hold("fetch")
+        chat_file(store, "audio.ogg")
+        return str(path), True
+
+    monkeypatch.setattr(main, "fetch_media", fetch)
+    monkeypatch.setattr(main, "_transcribe_audio", lambda *_: hold("transcription") or {"success": True})
+    monkeypatch.setattr(transcription, "stored_transcript", lambda *_: None)
+
+    async with anyio.create_task_group() as calls:
+        calls.start_soon(main.transcribe_audio, "m1", CHAT)
+        assert await anyio.to_thread.run_sync(entered.wait, 5)
+        calls.cancel_scope.cancel()
+        go_on.set()
+
+    assert not path.exists()
+
+
+def test_old_chat_files_are_still_deleted_after_the_first_round(store, monkeypatch):
+    stop, parked, never = threading.Event(), threading.Event(), threading.Event()
+
+    def pause(_):
+        if stop.wait(0.01):
+            parked.set()
+            never.wait()  # for good, so that the thread sweeps nothing after the test
+
+    monkeypatch.setattr(main, "_TIDY_SECONDS", 0.01)
+    monkeypatch.setattr(main, "time", SimpleNamespace(time=time.time, sleep=pause))
+    first = chat_file(store, "first.jpg", age=16 * 60)
+
+    main.start_tidying()
+    try:
+        for path in (first, None):
+            path = path or chat_file(store, "later.jpg", age=16 * 60)
+            deadline = time.time() + 5
+            while path.exists():
+                assert time.time() < deadline, f"{path.name} was not deleted"
+                never.wait(0.01)
+    finally:
+        stop.set()
+        assert parked.wait(5)

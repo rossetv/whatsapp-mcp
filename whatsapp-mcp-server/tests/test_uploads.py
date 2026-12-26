@@ -838,3 +838,63 @@ def test_a_name_cut_to_fit_stays_the_same_when_cleaned_again(stem):
     name = uploads.clean_name(f"{stem}.pdf", handed=True)
     assert name.endswith(".pdf") and len(name.encode()) <= uploads.MAX_NAME_BYTES
     assert uploads.clean_name(name, handed=True) == name
+
+
+@pytest.mark.parametrize("send", [False, True], ids=["public", "for apps"])
+async def test_reading_stops_once_more_came_than_was_announced(tmp_path, monkeypatch, send):
+    monkeypatch.setattr(upload_server, "_Refusal", JSONResponse)
+    tickets, files = folders(tmp_path)
+    if send:
+        token = uploads.create_send_ticket(tickets)[0]
+    else:
+        token = link(tickets, "a.jpg")
+    given = {"X-Upload-Token": token, "X-Drop-From": "archive", "X-Drop-Name": "a.jpg"}
+    # With a chunked body the length that is announced does not bound what arrives.
+    given |= {"Content-Length": str(len(JPEG)), "Transfer-Encoding": "chunked"}
+    read = []
+
+    async def body():
+        for _ in range(50):
+            read.append(None)
+            yield JPEG
+
+    async with app_on(tickets, files, send) as client:
+        answer = await client.post("/drop", content=body(), headers=given)
+
+    assert (answer.status_code, answer.json()["error"]) == (422, "wrong_size")
+    assert len(read) == 2 and stored(files) == []
+
+
+async def test_the_tries_of_a_link_that_is_gone_are_forgotten(tmp_path, monkeypatch):
+    monkeypatch.setattr(upload_server, "_Refusal", JSONResponse)
+    monkeypatch.setattr(upload_server, "SWEEP_SECONDS", 0.01)
+    tickets, files = folders(tmp_path)
+    app = upload_server.create_app(tickets, files)
+    transport = httpx.ASGITransport(app=app)
+    async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url="http://u") as client:
+        assert (await drop(client, link(tickets, "a.jpg"), b"x" * len(JPEG))).status_code == 422
+        await asyncio.sleep(0.05)
+        assert len(app.state.tries) == 1  # the link is still good
+        later = time.time() + uploads.PUBLIC_SECONDS + 1
+        monkeypatch.setattr(upload_server.time, "time", lambda: later)
+        async with asyncio.timeout(5):
+            while app.state.tries:
+                await asyncio.sleep(0.01)
+
+
+def test_a_handed_file_that_is_being_sent_is_not_told_of_as_old(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(upload_server, "_told_old", set())
+    tickets, files = folders(tmp_path)
+    _, file_id, _ = uploads.create_send_ticket(tickets)
+    folder = files / file_id
+    folder.mkdir()
+    (folder / "a.jpg").write_bytes(JPEG)
+    uploads.write_json(folder / uploads.RECORD, {"expires": 0})
+    age(folder / "a.jpg", seconds=17 * 60 + 1)
+    claim = uploads.send_folder(tickets) / f"{file_id}.claim"
+    claim.touch()
+    capsys.readouterr()
+
+    upload_server.sweep_send(tickets, files)
+
+    assert "too old" not in capsys.readouterr().err and (folder / "a.jpg").exists()

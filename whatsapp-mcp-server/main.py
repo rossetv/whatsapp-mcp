@@ -40,6 +40,7 @@ from whatsapp import (
     media_for_handover,
     media_keep_seconds,
     msg_to_dict,
+    renew_chat_file,
     sweep_chat_files,
 )
 from whatsapp import (
@@ -686,10 +687,11 @@ def create_upload_link(filename: str, size_bytes: int | None = None, sha256: str
     }
 
 
-def _check_address(setting: str, url: str) -> None:
+def _check_address(setting: str, url: str, ends: str = "drop|whatsapp") -> None:
     """Refuse an address that is not the plain one of an upload server, as it goes into a shell command."""
-    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?/(drop|whatsapp)", url):
-        raise ValueError(f"Invalid {setting}={url!r}; it must be https://<host>/drop or https://<host>/whatsapp")
+    if not re.fullmatch(rf"https://[A-Za-z0-9.-]+(:\d+)?/({ends})", url):
+        forms = " or ".join(f"https://<host>/{end}" for end in ends.split("|"))
+        raise ValueError(f"Invalid {setting}={url!r}; it must be {forms}")
 
 
 def register_upload_tool(server: MCPServer) -> None:
@@ -752,6 +754,7 @@ def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
     file_path = whatsapp_download_media(message_id, chat_jid)
 
     if file_path:
+        renew_chat_file(file_path)
         return {"success": True, "message": "Media downloaded successfully", "file_path": file_path}
     else:
         return {"success": False, "message": "Failed to download media"}
@@ -801,6 +804,8 @@ def view_media(
             media_preview.check_viewable(file_path)
             data, image_format = whatsapp_preview_media(message_id, chat_jid, max_dimension), "jpeg"
     except media_preview.PreviewError as exc:
+        if not used_up:
+            renew_chat_file(file_path)
         return {"success": False, "message": str(exc), **({} if used_up else {"file_path": file_path})}
     finally:
         if used_up:
@@ -855,6 +860,8 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
                             discard_chat_file(file_path)
             if used_up:
                 answer.pop("file_path", None)
+            elif "file_path" in answer:
+                renew_chat_file(answer["file_path"])
             return answer
         except (TimeoutError, NotFetchedError) as exc:
             return {"success": False, "message": str(exc)}
@@ -1014,7 +1021,8 @@ def register_handover_tools(server: MCPServer) -> None:
         return
     if not (os.path.isabs(folder) and os.path.isdir(folder)):
         raise ValueError("WHATSAPP_SEND_FILES must be the absolute path of a folder")
-    _check_address("WHATSAPP_HANDED_URL", _handed_url())
+    # Unset, it is the upload address: the other apps copy to no other form than /drop.
+    _check_address("WHATSAPP_HANDED_URL", _handed_url(), "drop")
     uploads.clear_send_tickets(Path(os.environ["WHATSAPP_UPLOAD_TICKETS"]))
     # One at a time, since making a link counts and clears the others.
     _tool(anyio.Lock(), server, types.ToolAnnotations(read_only_hint=False, destructive_hint=False))(
@@ -1059,10 +1067,18 @@ def _note_old_uploads() -> None:
     Said from here too, as upload_server, which deletes them, says nothing when it is down.
     """
     roots = os.getenv("WHATSAPP_MEDIA_ROOTS", "").split(os.pathsep) + [os.getenv("WHATSAPP_SEND_FILES", "")]
+    tickets = os.getenv("WHATSAPP_UPLOAD_TICKETS", "")
     for root in filter(None, roots):
         for path in Path(root).glob("*/*"):
             folder = path.parent
             if folder in _told_old or path.name == uploads.RECORD or not uploads.FILE_ID.fullmatch(folder.name):
+                continue
+            # One that is being sent has its claim; one that was sent and is still here has a ".done" too.
+            if (
+                tickets
+                and uploads.is_claimed(Path(tickets), folder.name)
+                and not uploads.is_sent(uploads.send_folder(Path(tickets)), path)
+            ):
                 continue
             with contextlib.suppress(OSError):
                 if time.time() - path.lstat().st_mtime >= _OLD_SECONDS:

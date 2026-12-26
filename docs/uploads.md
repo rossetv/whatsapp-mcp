@@ -39,7 +39,7 @@ The MCP server logs each link it makes, and the upload server each upload on a l
 2025-03-03T10:00:00+00:00 upload link=1a2b3c4d5e6f kind=public bytes=48213 outcome=stored
 ```
 
-Either one logs `waiting copy too old` for a file still there after 17 minutes.
+Either one logs `waiting copy too old` for a file still there after 17 minutes, unless it is a handed-over file that is being sent.
 
 ## Keep it safe
 

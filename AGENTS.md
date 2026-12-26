@@ -93,7 +93,7 @@ For PR creation, hosted review, CI, and merge readiness, use the installed `baby
 | `WHATSAPP_HUB_URL` | `http://localhost:8767/ui/whatsapp` | AutoHub status/pairing page opened by macOS bridge notifications |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Path-list of directories allowed for outbound media files |
 | `WHATSAPP_UPLOAD_URL` | unset (no `create_upload_link`) | MCP server: public `https://<host>/drop` (or `/whatsapp`) address of `upload_server.py` |
-| `WHATSAPP_HANDED_URL` | `WHATSAPP_UPLOAD_URL` | MCP server: address in `create_handed_file_link` links, same forms |
+| `WHATSAPP_HANDED_URL` | `WHATSAPP_UPLOAD_URL` | MCP server: address in `create_handed_file_link` links, `https://<host>/drop` alone |
 | `WHATSAPP_MEDIA_KEEP_MINUTES` | unset (chat files kept) | MCP server: delete saved chat files after use, and at this age |
 | `WHATSAPP_UPLOAD_TICKETS` | unset | MCP server and upload server: folder for one-time tickets |
 | `WHATSAPP_UPLOAD_FILES` | unset | Upload server: folder for received files; must be in `WHATSAPP_MEDIA_ROOTS` at the same path. Used for nothing else (never the outbox): uploads are deleted 15 minutes after they arrive; on a mount of its own everything else in it too, elsewhere only entries named like uploads (64 hex digits) |

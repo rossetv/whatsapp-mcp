@@ -525,6 +525,10 @@ def claim_send_file(tickets: Path, files: Path, file_id: str) -> SendFile | None
     return found
 
 
+def is_claimed(tickets: Path, file_id: str) -> bool:
+    return (send_folder(tickets) / f"{file_id}.claim").exists()
+
+
 def release_send_file(tickets: Path, file_id: str) -> None:
     """Give a claim back, after a send that surely did not happen."""
     if FILE_ID.fullmatch(file_id):

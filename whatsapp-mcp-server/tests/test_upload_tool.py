@@ -223,13 +223,27 @@ def test_the_link_says_how_long_it_and_the_file_last(tmp_path, monkeypatch):
 @pytest.mark.parametrize("apps", ["https://apps.example.test/drop", None])
 def test_a_link_for_another_app_points_at_the_address_for_apps(tmp_path, monkeypatch, apps):
     monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
-    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://drop.example.test/whatsapp")
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://drop.example.test/drop")
     if apps:
         monkeypatch.setenv("WHATSAPP_HANDED_URL", apps)
     else:
         monkeypatch.delenv("WHATSAPP_HANDED_URL", raising=False)
     link = main.create_handed_file_link()["link"]
-    assert link.split("#")[0] == (apps or "https://drop.example.test/whatsapp")
+    assert link.split("#")[0] == (apps or "https://drop.example.test/drop")
+
+
+@pytest.mark.parametrize("apps", ["https://apps.example.test/whatsapp", None], ids=["set", "from the upload address"])
+def test_an_address_for_apps_that_does_not_end_in_drop_stops_the_start(tmp_path, monkeypatch, apps):
+    monkeypatch.setenv("WHATSAPP_UPLOAD_TICKETS", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_SEND_FILES", str(tmp_path))
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://drop.example.test/whatsapp")
+    monkeypatch.delenv("WHATSAPP_HANDOVER", raising=False)
+    if apps:
+        monkeypatch.setenv("WHATSAPP_HANDED_URL", apps)
+    else:
+        monkeypatch.delenv("WHATSAPP_HANDED_URL", raising=False)
+    with pytest.raises(ValueError, match="WHATSAPP_HANDED_URL.*https://<host>/drop"):
+        main.register_handover_tools(main._Server("t"))
 
 
 @pytest.fixture

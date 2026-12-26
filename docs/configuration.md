@@ -40,7 +40,7 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Address for `http` and `sse` |
 | `WHATSAPP_MCP_PORT` | `8000` | Port for `http` and `sse` |
 | `WHATSAPP_PARENT_WATCHDOG_S` | `30` | How often, in seconds, `stdio` checks that the client is still there |
-| `WHATSAPP_MEDIA_KEEP_MINUTES` | unset: files are kept | Minutes a saved chat file stays. One that `view_media` or `transcribe_audio` had to fetch goes right after, and a sent one after the send |
+| `WHATSAPP_MEDIA_KEEP_MINUTES` | unset: files are kept | Minutes a saved chat file stays, counted anew when a tool answers with its path. One that `view_media` or `transcribe_audio` had to fetch goes right after, and a sent one after the send |
 
 > [!WARNING]
 > `WHATSAPP_MEDIA_KEEP_MINUTES` also deletes the chat files already saved, and WhatsApp may no longer have them.
@@ -56,7 +56,7 @@ For the [hand-over tools](tools.md#hand-files-between-your-apps). Nothing change
 | `WHATSAPP_HANDOVER` | MCP server | Where `copy_media_to_app` may copy to. Unset: no such tool |
 | `WHATSAPP_SEND_FILES` | MCP server, bridge, upload server | Folder where files wait for your yes: an absolute path that exists, the same for all three. Unset: nothing can be sent this way |
 | `WHATSAPP_SEND_SOCKET` | upload server | Its [second socket](uploads.md#files-from-your-other-apps). Set it together with `WHATSAPP_SEND_FILES`, or neither |
-| `WHATSAPP_HANDED_URL` | MCP server | Address in the links of `create_handed_file_link`, ending in `/drop` or `/whatsapp`. Unset: `WHATSAPP_UPLOAD_URL` |
+| `WHATSAPP_HANDED_URL` | MCP server | Address in the links of `create_handed_file_link`, ending in `/drop`. Unset: `WHATSAPP_UPLOAD_URL`, so set this if that one ends in `/whatsapp` |
 | `TZ` | MCP server | Time zone of the date in the question, such as `Europe/Paris`. Containers are often on UTC |
 
 `WHATSAPP_HANDOVER` is a comma-separated list, one entry for each app: how its links begin, then where this server reaches it.

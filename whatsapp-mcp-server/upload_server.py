@@ -85,9 +85,10 @@ async def _receive(request: Request, folder: Path, expected: int) -> tuple[bytes
             async for chunk in request.stream():
                 size += len(chunk)
                 request.state.received = size
-                if size > uploads.MAX_BYTES:
+                # No more than the room that was counted, whatever the headers say.
+                if size > expected:
                     raise OverflowError
-                _under_way[folder] = max(expected - size, 0)
+                _under_way[folder] = expected - size
                 head += chunk[: uploads.HEAD_BYTES - len(head)]
                 digest.update(chunk)
                 file.write(chunk)
@@ -147,7 +148,7 @@ async def upload(request: Request) -> JSONResponse:
     # A folder that no upload is filling is what a stored file leaves behind.
     if folder.exists() and folder not in _under_way:
         return _unknown()
-    if tries.get(folder, 0) >= MAX_TRIES:
+    if folder in tries and tries[folder][0] >= MAX_TRIES:
         return _refuse(429, f"This link has had {MAX_TRIES} tries. Create a new link.")
 
     length = request.headers.get("content-length")
@@ -205,7 +206,7 @@ async def upload(request: Request) -> JSONResponse:
 
     def refused(status: int, outcome: str, reason: str, code: str | None = None) -> JSONResponse:
         """A try that stored nothing through the sender's doing, which counts."""
-        tries[folder] = tries.get(folder, 0) + 1
+        tries[folder] = tries.get(folder, (0, 0))[0] + 1, ticket["expires"]
         log(outcome)
         return _refuse(status, reason, code)
 
@@ -254,6 +255,8 @@ async def upload(request: Request) -> JSONResponse:
         advice = "" if send else " Convert the file and create a new link for the new copy."
         return refused(415, "wrong kind", f"{exc}{advice}")
     except OverflowError:
+        if expected < uploads.MAX_BYTES or not send:
+            return refused(422, "wrong size", "More came than the length that was announced.", "wrong_size")
         return refused(413, "too large", f"The file is larger than {uploads.MAX_BYTES >> 20} MB.")
     except TimeoutError:
         return refused(408, "too slow", "The upload was too slow. Send the file to the same link again.")
@@ -331,7 +334,12 @@ def _note_age(folder: Path, inside: list[Path]) -> None:
             return
 
 
-def _sweep(files: Path, over: Callable[[Path, list[Path]], bool], everything: bool) -> None:
+def _sweep(
+    files: Path,
+    over: Callable[[Path, list[Path]], bool],
+    everything: bool,
+    claimed: Callable[[str], bool] = lambda _: False,
+) -> None:
     """Delete the files that are over, and on a mount of the folder's own all else too.
 
     The emptied folder stays for a while, so that its link stays used.
@@ -349,7 +357,8 @@ def _sweep(files: Path, over: Callable[[Path, list[Path]], bool], everything: bo
             # Ahead of now counts too: a clock set back must not free a link just used.
             old = abs(time.time() - entry.lstat().st_mtime) > uploads.KEEP_SECONDS
             inside = list(entry.iterdir())
-            _note_age(entry, inside)
+            if not claimed(entry.name):
+                _note_age(entry, inside)
             # "old" catches what a crash left behind. A file cut off by a restart was never stored.
             if old or (everything and inside == [entry / ".partial"]):
                 _remove(entry)
@@ -371,7 +380,12 @@ def sweep(tickets: Path, files: Path, everything: bool = False) -> None:
 
 def sweep_send(tickets: Path, files: Path, everything: bool = False) -> None:
     """Delete handed-over files that are done with or out of time, or at a start all of them."""
-    _sweep(files, lambda entry, _: uploads.send_file_over(tickets, files, entry.name), everything)
+    _sweep(
+        files,
+        lambda entry, _: uploads.send_file_over(tickets, files, entry.name),
+        everything,
+        claimed=lambda file_id: uploads.is_claimed(tickets, file_id),
+    )
 
 
 def create_app(tickets: Path, files: Path, send: bool = False) -> Starlette:
@@ -381,6 +395,9 @@ def create_app(tickets: Path, files: Path, send: bool = False) -> Starlette:
         while True:
             await asyncio.sleep(SWEEP_SECONDS)
             clear(tickets, files)
+            for folder, (_, expires) in list(app.state.tries.items()):
+                if time.time() >= expires:
+                    del app.state.tries[folder]
 
     @contextlib.asynccontextmanager
     async def lifespan(_: Starlette):
