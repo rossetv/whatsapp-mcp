@@ -1413,6 +1413,10 @@ _ASK_FIRST = (
     "An earlier send of this file ended unclear, so it may have gone out. Nothing was sent now. Look with "
     "list_messages whether it went out, ask the person, and only then call again with after_asking=true."
 )
+_ALREADY_SENT = (
+    "This uploaded file was already sent. Nothing was sent now. Look with list_messages. Only if the user wants it "
+    "sent a second time, make a new link with create_upload_link and upload the file again."
+)
 
 
 def _never_reached(error: requests.RequestException) -> bool:
@@ -1484,7 +1488,8 @@ def _send_once(
 ) -> tuple[bool, str, str | None]:
     """Run send(media_path, sha256) and see to the copy afterwards.
 
-    An uploaded file goes only as the file its link was made for, and after an unclear end only when asked to again.
+    An uploaded file goes once, only as the file its link was made for, and after an unclear end only when asked to
+    again.
     """
     tickets = Path(os.getenv("WHATSAPP_UPLOAD_TICKETS", ""))
     # Resolved, so that no other spelling of the path passes for something else than an upload.
@@ -1495,6 +1500,9 @@ def _send_once(
         and uploads.FILE_ID.fullmatch(Path(real).parent.name)
     )
     if upload:
+        # Before anything can answer "missing": the mark outlives the file.
+        if uploads.is_sent(tickets, real):
+            return False, _ALREADY_SENT, None
         promised = uploads.upload_ticket(tickets, real)
         if promised is None:
             return False, NOWHERE, None

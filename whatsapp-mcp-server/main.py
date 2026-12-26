@@ -622,8 +622,9 @@ def _upload_again_hint(media_path: str, answer: str) -> str:
     if not os.getenv("WHATSAPP_UPLOAD_URL") or NOWHERE not in answer or not uploaded:
         return ""
     return (
-        f". An uploaded file is deleted after {uploads.WAIT_SECONDS // 60} minutes: if this was one, make a "
-        "new link with create_upload_link, upload the file again and send the media_path it answers with."
+        f". An uploaded file is deleted after {uploads.WAIT_SECONDS // 60} minutes: if this was one, look with "
+        "list_messages that it has not gone out already, then make a new link with create_upload_link, upload the "
+        "file again and send the media_path it answers with."
     )
 
 

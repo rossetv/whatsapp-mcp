@@ -13,6 +13,7 @@ import httpx
 import pytest
 from starlette.responses import JSONResponse
 
+import main
 import upload_server
 import uploads
 import whatsapp
@@ -366,3 +367,28 @@ def test_a_sure_failure_after_an_unclear_send_keeps_the_mark(uploaded, monkeypat
     whatsapp.send_file("1", str(path), after_asking=True)
 
     assert uploads.is_unclear(tickets, path)
+
+
+def test_an_upload_that_was_sent_is_not_sent_again(uploaded, monkeypatch):
+    _, path = uploaded
+    calls = []
+    monkeypatch.setattr(whatsapp, "_post_send", lambda payload: (calls.append(payload), (True, "sent", "ID"))[1])
+    assert whatsapp.send_file("1", str(path))[0]
+
+    for send in (whatsapp.send_file, whatsapp.send_audio_message):
+        success, message, _ = send("2", str(path), after_asking=True)
+        assert not success and "already sent" in message and "list_messages" in message
+    assert len(calls) == 1
+
+
+async def test_a_retry_after_the_sent_copy_is_gone_is_not_told_to_upload_again(uploaded, monkeypatch):
+    _, path = uploaded
+    monkeypatch.setenv("WHATSAPP_UPLOAD_URL", "https://example.test/drop")
+    monkeypatch.setattr(whatsapp, "_post_send", lambda _: (True, "sent", "ID"))
+    assert (await main.send_file("1", str(path)))["success"]
+    path.unlink()
+
+    answer = await main.send_file("1", str(path))
+
+    assert not answer["success"] and "already sent" in answer["message"]
+    assert "missing" not in answer["message"] and "deleted after" not in answer["message"]

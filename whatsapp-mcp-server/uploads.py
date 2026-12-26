@@ -300,6 +300,11 @@ def mark_sent(tickets: Path, path: str | Path) -> None:
         mark.touch()
 
 
+def is_sent(tickets: Path, path: str | Path) -> bool:
+    mark = _mark(tickets, path, "done")
+    return mark is not None and mark.exists()
+
+
 def mark_unclear(tickets: Path, path: str | Path) -> None:
     """Remember that a waiting file may have gone out."""
     if mark := _mark(tickets, path, "unclear"):
@@ -420,7 +425,8 @@ def _moment(since: str) -> float:
 
 
 class SendState(Enum):
-    UNKNOWN = "no such file"  # never was, or sent, refused or deleted
+    UNKNOWN = "no such file"  # never was, or refused or deleted
+    SENT = "sent"
     NOT_ARRIVED = "not arrived"
     HERE = "here"
     EXPIRED = "out of time"
@@ -482,6 +488,9 @@ def read_send_file(tickets: Path, files: Path, file_id: str) -> tuple[SendState,
     """What became of a handed-over file, and the file itself when it is here."""
     if not FILE_ID.fullmatch(file_id):
         return SendState.UNKNOWN, None
+    # Looked at first: the mark outlives the file and its ticket.
+    if (send_folder(tickets) / f"{file_id}.sent").exists():
+        return SendState.SENT, None
     end = _ticket_end(tickets, file_id)
     if end is None or (send_folder(tickets) / f"{file_id}.done").exists():
         return SendState.UNKNOWN, None
@@ -522,9 +531,11 @@ def release_send_file(tickets: Path, file_id: str) -> None:
         (send_folder(tickets) / f"{file_id}.claim").unlink(missing_ok=True)
 
 
-def finish_send_file(tickets: Path, file_id: str) -> None:
+def finish_send_file(tickets: Path, file_id: str, sent: bool = False) -> None:
     """Mark a file as sent or refused, for upload_server to delete."""
     if FILE_ID.fullmatch(file_id):
+        if sent:
+            (send_folder(tickets) / f"{file_id}.sent").touch()
         (send_folder(tickets) / f"{file_id}.done").touch()
 
 

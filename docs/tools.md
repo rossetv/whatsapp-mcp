@@ -41,7 +41,7 @@ Reading never marks anything as read. WhatsApp deletes old attachments from its 
 
 For `send_file` and `send_audio_message`, files must be in the outbox, `~/.local/share/whatsapp-mcp/outbox`, or in a folder you allow with [`WHATSAPP_MEDIA_ROOTS`](configuration.md#bridge).
 
-If a send times out, the message may still have gone. Look in the chat before you send it again. After such an unclear send of an uploaded file, `send_file` and `send_audio_message` send it again only with `after_asking`, which the AI sets once it has looked and you have said to.
+An uploaded file that was sent is not sent again; a second send takes a new upload. If a send times out, the message may still have gone. Look in the chat before you send it again. After such an unclear send of an uploaded file, `send_file` and `send_audio_message` send it again only with `after_asking`, which the AI sets once it has looked and you have said to.
 
 ## Hand files between your apps
 
@@ -68,7 +68,7 @@ A file goes from one of your apps to another without passing through the AI, whi
 - A no, or closing the question, sends nothing and deletes the waiting file. No answer sends nothing either.
 - A client that cannot show the question sends nothing. It needs MCP protocol `2026-07-28` or later, with form elicitation, so a run with nobody there cannot send.
 
-A file waits 15 minutes from when its link is made. An answer counts for 5 minutes, and never in the last 2 minutes of the file's time; your client may close the question sooner. A sent file is deleted. If it surely did not go, it stays until its time is up, and you can be asked again. After an unclear answer it stays too, but is asked about again only with `after_asking`, and the question then says it may have gone out. One file for each question, of the [types and size uploads take](uploads.md); at most 6 wait at once. A message too long for the whole question to fit in 4,000 characters, where most emoji count as two or more, is refused.
+A file waits 15 minutes from when its link is made. An answer counts for 5 minutes, and never in the last 2 minutes of the file's time; your client may close the question sooner. A sent file is deleted and is not sent again; a second send takes a new copy. If it surely did not go, it stays until its time is up, and you can be asked again. After an unclear answer it stays too, but is asked about again only with `after_asking`, and the question then says it may have gone out. One file for each question, of the [types and size uploads take](uploads.md); at most 6 wait at once. A message too long for the whole question to fit in 4,000 characters, where most emoji count as two or more, is refused.
 
 If the answer is `unclear`, the file **may have been sent**. Look in the chat first, and do not send it again without looking. The same holds for an unclear copy: look in the other app.
 

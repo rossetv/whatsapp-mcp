@@ -60,8 +60,13 @@ _PLAIN_QUOTES = str.maketrans(
 
 _NOT_WAITING = {
     uploads.SendState.UNKNOWN: (
-        "No file waits under that file_id: it was sent, refused or deleted, or the id is wrong. To send it, get a "
-        "new link with create_handed_file_link and copy the file to it again."
+        "No file waits under that file_id: it was refused or deleted, or the id is wrong. If it may have gone out, "
+        "look with list_messages first. To send it, get a new link with create_handed_file_link and copy the file "
+        "to it again."
+    ),
+    uploads.SendState.SENT: (
+        "That file was already sent. Look in the chat with list_messages. Only if the person wants it sent a second "
+        "time, get a new link with create_handed_file_link and copy the file to it again."
     ),
     uploads.SendState.NOT_ARRIVED: (
         "The file has not arrived yet. Copy it to its link first, with the copy tool of the app that has it, "
@@ -376,7 +381,7 @@ def _act(ctx: Context, file_id: str, recipient: str, message: str, sha256: str) 
         answer = _post(jid, claimed, message)
         if answer["status"] == "sent":
             sent = True
-            uploads.finish_send_file(tickets, file_id)
+            uploads.finish_send_file(tickets, file_id, sent=True)
         elif answer["status"] == "not_sent" and state["mark"] is None:
             uploads.unmark_unclear(marks, claimed.path)
         return answer

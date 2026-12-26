@@ -859,3 +859,16 @@ async def test_white_space_the_question_folds_is_not_sent(server, dirs, bridge):
         assert words.endswith("Message: ‘one two three four’")
         await answer(session, arguments, state)
     assert bridge.sent[0]["caption"] == "one two\n\nthree\nfour"
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["copy still there", "copy deleted"])
+async def test_a_handed_over_file_that_was_sent_is_said_to_be_sent(server, dirs, bridge, gone):
+    file_id = arrive(dirs)
+    async with client(server) as session:
+        arguments, _, state = await ask(session, file_id)
+        await answer(session, arguments, state)
+        if gone:
+            upload_server.sweep_send(dirs.tickets, dirs.files)
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    assert done["status"] == "not_sent" and len(bridge.sent) == 1
+    assert "already sent" in done["message"] and "list_messages" in done["message"]
