@@ -45,7 +45,7 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 > [!WARNING]
 > `WHATSAPP_MEDIA_KEEP_MINUTES` also deletes the chat files already saved, and WhatsApp may no longer have them.
 
-The `WHATSAPP_UPLOAD_*` variables are in [Uploads](uploads.md), and `WHATSAPP_HUB_URL` in [Run on macOS](macos.md).
+The `WHATSAPP_UPLOAD_*` variables are in [Uploads](uploads.md), which also has you set the bridge's `WHATSAPP_MEDIA_ROOTS` for this server, and `WHATSAPP_HUB_URL` in [Run on macOS](macos.md).
 
 ## Hand files between your apps
 

@@ -20,7 +20,7 @@ A try that stores nothing leaves the link usable, up to 5 tries. A busy server o
 | `WHATSAPP_UPLOAD_TICKETS` | MCP server, upload server | `/tickets` |
 | `WHATSAPP_UPLOAD_FILES` | upload server | `/uploads` |
 | `WHATSAPP_UPLOAD_SOCKET` | upload server | `/sock/upload.sock` |
-| `WHATSAPP_MEDIA_ROOTS` | bridge | add `/uploads`, at the same path |
+| `WHATSAPP_MEDIA_ROOTS` | bridge, MCP server | add `/uploads`, at the same path |
 
 **3. Start the upload server:**
 
@@ -46,7 +46,7 @@ Either one logs `waiting copy too old` for a file still there after 17 minutes, 
 > [!CAUTION]
 > Anybody on the internet can reach the upload server, so run it in a container of its own, with no network and no access to `store/`.
 
-- Mount the tickets folder read-only for the upload server, and the files folder read-only for the bridge.
+- Mount the tickets folder read-only for the upload server, and the files folder read-only for the bridge and the MCP server.
 - Keep both folders in memory if you can (`tmpfs`, `noexec`).
 - The type check catches mislabelled files. It is not a virus scan.
 - When Claude asks to send a file, you see its name and not its content. Approve only a file you asked for.
@@ -76,4 +76,4 @@ An app sends `Host`, `Content-Length`, the file as the body, and:
 
 To send a file of one chat to somebody else, add this server's own link and inside address to [`WHATSAPP_HANDOVER`](configuration.md#hand-files-between-your-apps).
 
-`201` means taken. `415` means the file's kind or content is not taken, and `413` that it is too large. A refusal is `{"error": "…"}`, and a `503` adds a `message`; a link that is unknown, used or without a known `X-Drop-From` gets one and the same `404`. The upload has to start within 15 minutes of the link being made. Waiting files are deleted within seconds of being sent or turned down, when their time is up, and when the MCP server or the upload server starts, so run one of each. Six of them can take 192 MB.
+`201` means taken. `415` means the file's kind or content is not taken, and `413` that it is too large. A refusal is `{"error": "…"}`, and a `503` adds a `message`; a link that is unknown, used or without a known `X-Drop-From` gets one and the same `404`. The file has to be in within 15 minutes of the link being made. Waiting files are deleted within seconds of being sent or turned down, when their time is up, and when the MCP server or the upload server starts, so run one of each. Six of them can take 192 MB.
