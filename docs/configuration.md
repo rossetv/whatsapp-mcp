@@ -40,7 +40,7 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Address for `http` and `sse` |
 | `WHATSAPP_MCP_PORT` | `8000` | Port for `http` and `sse` |
 | `WHATSAPP_PARENT_WATCHDOG_S` | `30` | How often, in seconds, `stdio` checks that the client is still there |
-| `WHATSAPP_MEDIA_KEEP_MINUTES` | unset: files are kept | Minutes a saved chat file stays, counted anew when a tool answers with its path. One that `view_media` or `transcribe_audio` had to fetch goes right after, and a sent one after the send |
+| `WHATSAPP_MEDIA_KEEP_MINUTES` | unset: files are kept | Minutes a saved chat file stays, counted anew when a tool answers with its path. One that `view_media` or `transcribe_audio` had to fetch goes right after, a sent one after the send, and one that `copy_media_to_app` copied once the other app has taken it |
 
 > [!WARNING]
 > `WHATSAPP_MEDIA_KEEP_MINUTES` also deletes the chat files already saved, and WhatsApp may no longer have them.

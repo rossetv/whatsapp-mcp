@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import anyio
 import pytest
 
+import handover
 import main
 import media_preview
 import transcription
@@ -129,6 +130,50 @@ def test_the_bridges_refusal_reaches_a_copy_to_another_app(store, monkeypatch):
 
     with pytest.raises(whatsapp.HandoverError, match="larger than 64 MB"):
         whatsapp.media_for_handover("m1", CHAT)
+
+
+def copy_to_app(monkeypatch, path, result):
+    """Copy a chat file that was on the disk already to another app, which answers with result."""
+    media = whatsapp.Media(str(path), "a.pdf", "document", False, None)
+    monkeypatch.setattr(main, "media_for_handover", lambda *_: media)
+    monkeypatch.setattr(main.handover, "split_link", lambda *_: ("prefix", "code"))
+    monkeypatch.setattr(main.handover, "copy_file", lambda *_: handover.Outcome(result, "answer"))
+    return main.copy_media_to_app("m1", CHAT, "link")
+
+
+@pytest.mark.parametrize(
+    ("result", "minutes", "stays"),
+    [("taken", "15", False), ("unclear", "15", True), ("refused", "15", True), ("taken", "", True)],
+    ids=["taken", "unclear", "refused", "no setting"],
+)
+def test_a_chat_file_goes_once_another_app_took_it(store, monkeypatch, result, minutes, stays):
+    monkeypatch.setenv("WHATSAPP_MEDIA_KEEP_MINUTES", minutes)
+    path = chat_file(store, "a.pdf")
+
+    copy_to_app(monkeypatch, path, result)
+
+    assert path.exists() is stays
+
+
+async def test_a_copy_leaves_the_file_that_is_being_transcribed(store, monkeypatch):
+    path = chat_file(store, "audio.ogg")
+    bridge_saves(monkeypatch, path, written=False)
+    monkeypatch.setattr(transcription, "stored_transcript", lambda *_: None)
+    seen = []
+
+    def transcribe(*_):
+        copy_to_app(monkeypatch, path, "taken")
+        seen.append(path.exists())
+        return {"success": True}
+
+    monkeypatch.setattr(main, "_transcribe_audio", transcribe)
+
+    await main.transcribe_audio("m1", CHAT)
+    assert seen == [True]
+
+    # Nothing reads it any more.
+    copy_to_app(monkeypatch, path, "taken")
+    assert not path.exists()
 
 
 def test_the_sweep_takes_old_chat_files_and_nothing_else(store, tmp_path):
