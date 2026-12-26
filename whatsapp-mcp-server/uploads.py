@@ -4,7 +4,8 @@ Shared by the MCP server, which makes the tickets, and upload_server, which face
 the internet. Standard library only, so that upload_server loads nothing that can
 reach a chat.
 
-A "send" ticket takes a file that another app hands over, which waits until a send of
+An upload ticket is for a public link: it names the one file the link takes, by size and
+SHA-256. A "send" ticket takes a file that another app hands over, which waits until a send of
 it is approved. The MCP server can only write the tickets folder, so its claim on such
 a file and its "done with it" are files there, which upload_server's sweep obeys.
 """
@@ -16,6 +17,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import time
 import unicodedata
 import urllib.parse
@@ -24,8 +26,11 @@ from datetime import UTC, datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 
-TICKET_SECONDS = 15 * 60
+TICKET_SECONDS = 15 * 60  # a send ticket
+PUBLIC_SECONDS = 5 * 60  # an upload ticket
+WAIT_SECONDS = 15 * 60  # an uploaded file, from its arrival
 # Longer than a ticket lives: the folder a used ticket leaves behind is what stops a second use.
+# An upload ticket itself stays as long, for the send to read the file's hash from.
 KEEP_SECONDS = 25 * 60
 MAX_LIVE_TICKETS = 50  # used ones count until they expire
 MAX_BYTES = 32 * 1024 * 1024
@@ -206,25 +211,50 @@ def ticket_id(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_ticket(directory: Path, filename: str) -> tuple[str, float]:
+def log(link: str, kind: str, size: int, outcome: str, giver: str | None = None) -> None:
+    """One line about a link. Its hash's start names it; never the token, the file's name or its hash."""
+    who = f" from={giver}" if giver else ""
+    when = datetime.now(UTC).isoformat(timespec="seconds")
+    # stderr, as stdout is the protocol's on stdio.
+    print(
+        f"{when} upload link={link[:12]} kind={kind}{who} bytes={size} outcome={outcome}", file=sys.stderr, flush=True
+    )
+
+
+def create_ticket(
+    directory: Path, filename: str, size: int | None = None, sha256: str | None = None
+) -> tuple[str, float]:
     """Store a ticket for one file and return its token and when it expires.
 
-    Only the token's hash is stored, so the folder gives nobody a way to upload.
+    Only the token's hash is stored, so the folder gives nobody a way to upload. A ticket made
+    without the file's size and SHA-256 takes nothing.
     """
     name = clean_name(filename)
+    promised = {}
+    if size is not None or sha256 is not None:
+        if type(size) is not int or not 0 < size <= MAX_BYTES:
+            raise UploadError(f"Give the file's size in bytes, from 1 to {MAX_BYTES}.")
+        if not isinstance(sha256, str) or not FILE_ID.fullmatch(sha256.lower()):
+            raise UploadError("Give the file's SHA-256 as 64 hex digits.")
+        promised = {"size": size, "sha256": sha256.lower()}
     now = time.time()
     live = 0
-    for path in directory.glob("*.json"):
-        if path.stat().st_mtime < now - TICKET_SECONDS:
-            path.unlink(missing_ok=True)
-        else:
-            live += 1
+    for path in directory.iterdir():
+        if path.suffix not in (".json", ".done", ".unclear"):
+            continue
+        with contextlib.suppress(FileNotFoundError):
+            age = now - path.stat().st_mtime
+            if age > KEEP_SECONDS:
+                path.unlink()
+            elif path.suffix == ".json" and age <= PUBLIC_SECONDS:
+                live += 1
     if live >= MAX_LIVE_TICKETS:
-        raise UploadError("Too many upload links are open. Try again in 15 minutes.")
+        raise UploadError(f"Too many upload links are open. Try again in {PUBLIC_SECONDS // 60} minutes.")
 
     token = secrets.token_urlsafe(32)
-    expires = now + TICKET_SECONDS
-    write_json(directory / f"{ticket_id(token)}.json", {"name": name, "expires": expires})
+    expires = now + PUBLIC_SECONDS
+    write_json(directory / f"{ticket_id(token)}.json", {"name": name, **promised, "made": now, "expires": expires})
+    log(ticket_id(token), "public", promised.get("size", 0), "made")
     return token, expires
 
 
@@ -235,15 +265,50 @@ def write_json(path: Path, data: dict) -> None:
     partial.rename(path)
 
 
-def read_ticket(directory: Path, token: str) -> str | None:
-    """The file name a token is good for, or None when it is good for nothing."""
+def read_ticket(directory: Path, token: str) -> dict | None:
+    """The name, size and SHA-256 a token is good for, or None when it is good for nothing."""
     if not TOKEN.fullmatch(token):
         return None
     try:
         ticket = json.loads((directory / f"{ticket_id(token)}.json").read_text())
     except FileNotFoundError:
         return None
-    return ticket["name"] if time.time() < ticket["expires"] else None
+    return ticket if "sha256" in ticket and time.time() < ticket["expires"] else None
+
+
+def _mark(tickets: Path, path: str | Path, kind: str) -> Path | None:
+    """Where a mark on a waiting file goes: by the name of the folder the file lies in."""
+    folder = Path(path).parent.name
+    return tickets / f"{folder}.{kind}" if FILE_ID.fullmatch(folder) else None
+
+
+def upload_ticket(tickets: Path, path: str | Path) -> tuple[int, str] | None:
+    """The size and SHA-256 that an uploaded file's own link was made for, or None."""
+    mark = _mark(tickets, path, "json")
+    if mark is None:
+        return None
+    try:
+        ticket = json.loads(mark.read_text())
+        return ticket["size"], ticket["sha256"]
+    except (FileNotFoundError, KeyError):
+        return None
+
+
+def mark_sent(tickets: Path, path: str | Path) -> None:
+    """Mark an uploaded file as sent, for upload_server to delete."""
+    if mark := _mark(tickets, path, "done"):
+        mark.touch()
+
+
+def mark_unclear(tickets: Path, path: str | Path) -> None:
+    """Remember that a waiting file may have gone out."""
+    if mark := _mark(tickets, path, "unclear"):
+        mark.touch()
+
+
+def is_unclear(tickets: Path, path: str | Path) -> bool:
+    mark = _mark(tickets, path, "unclear")
+    return mark is not None and mark.exists()
 
 
 def _send(tickets: Path) -> Path:
@@ -269,6 +334,7 @@ def create_send_ticket(tickets: Path) -> tuple[str, str, float]:
     token, file_id = secrets.token_urlsafe(32), secrets.token_hex(32)
     expires = now + TICKET_SECONDS
     write_json(directory / f"{ticket_id(token)}.json", {"id": file_id, "expires": expires})
+    log(ticket_id(token), "app", 0, "made")
     return token, file_id, expires
 
 
@@ -434,6 +500,12 @@ def claim_send_file(tickets: Path, files: Path, file_id: str) -> SendFile | None
     except FileExistsError:
         return None
     return found
+
+
+def release_send_file(tickets: Path, file_id: str) -> None:
+    """Give a claim back, after a send that surely did not happen."""
+    if FILE_ID.fullmatch(file_id):
+        (_send(tickets) / f"{file_id}.claim").unlink(missing_ok=True)
 
 
 def finish_send_file(tickets: Path, file_id: str) -> None:
