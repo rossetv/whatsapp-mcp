@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import threading
 import time
 from datetime import datetime
@@ -296,12 +297,27 @@ def _digest(words: str) -> str:
     return hashlib.sha256(words.encode()).hexdigest()
 
 
+def _on_disk(file_id: str, path: Path) -> str:
+    """The SHA-256 of the file's bytes, read in pieces."""
+    try:
+        # Neither a link nor a pipe: the one leads elsewhere, the other never ends.
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(descriptor, "rb") as file:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise OSError("not a regular file")
+            return hashlib.file_digest(file, "sha256").hexdigest()
+    except OSError:
+        gone = _NOT_WAITING[uploads.SendState.UNKNOWN]
+        raise _RefusedError(f"{_warning(file_id)}Nothing was sent. {gone}") from None
+
+
 def _ask(file_id: str, recipient: str, message: str, sha256: str, after_asking: bool) -> types.InputRequiredResult:
     # Compared before anything else is done with the file: nobody is asked about another one.
     if not uploads.FILE_ID.fullmatch(sha256):
         raise _RefusedError(_NO_HASH)
     found = _waiting_file(file_id)
-    if sha256 != found.sha256:
+    # The record's hash is the one the bridge is given, so it has to agree as well as the bytes.
+    if sha256 != found.sha256 or sha256 != _on_disk(file_id, found.path):
         uploads.finish_send_file(_files()[0], file_id)
         raise _RefusedError(_warning(file_id) + _OTHER_FILE)
     mark = uploads.unclear_since(_marks(), found.path)

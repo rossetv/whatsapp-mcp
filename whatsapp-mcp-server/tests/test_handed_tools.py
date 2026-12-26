@@ -525,6 +525,25 @@ async def test_without_the_givers_hash_nothing_is_asked_about(server, dirs, brid
     assert DIGEST not in done["message"]
 
 
+async def test_a_file_that_differs_from_the_givers_hash_on_disk_is_not_asked_about(server, dirs, bridge):
+    file_id = arrive(dirs)
+    (dirs.files / file_id / "Boiler warranty 2024.pdf").write_bytes(PDF[:-1] + b"!")
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    assert done["status"] == "not_sent" and "SHA-256 is different" in done["message"]
+    assert bridge.asked == bridge.sent == []
+    assert uploads.send_file_over(dirs.tickets, dirs.files, file_id)
+
+
+async def test_a_file_that_cannot_be_read_counts_as_no_file(server, dirs, bridge):
+    file_id = arrive(dirs)
+    (dirs.files / file_id / "Boiler warranty 2024.pdf").chmod(0)
+    async with client(server) as session:
+        done = await refused(session, {"file_id": file_id, "recipient": NUMBER})
+    assert done["status"] == "not_sent" and "No file waits under that file_id" in done["message"]
+    assert bridge.asked == bridge.sent == []
+
+
 async def test_the_hash_is_optional_in_the_schema_and_may_be_in_capitals(server, dirs):
     file_id = arrive(dirs)
     async with client(server) as session:
