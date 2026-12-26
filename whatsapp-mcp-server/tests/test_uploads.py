@@ -281,6 +281,20 @@ async def test_bound_size_a_body_of_no_stated_length_is_refused(here):
     assert answer.status_code == 411 and list(files.iterdir()) == []
 
 
+@pytest.mark.parametrize("announced", [True, False], ids=["another size", "no size"])
+async def test_bound_size_a_wrong_length_uses_up_a_try(here, announced):
+    client, tickets, _ = here
+    token = link(tickets, "a.jpg")
+
+    async def chunks():
+        yield JPEG
+
+    for _ in range(upload_server.MAX_TRIES):
+        answer = await drop(client, token, JPEG + b"x" if announced else chunks())
+        assert answer.status_code == (422 if announced else 411)
+    assert (await drop(client, token, JPEG)).status_code == 429
+
+
 async def test_bound_file_another_file_of_the_same_size_is_refused_unopened(here, monkeypatch):
     client, tickets, files = here
     token = link(tickets, "a.pdf", b"%PDF-mine")

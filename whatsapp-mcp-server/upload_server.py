@@ -155,6 +155,12 @@ async def upload(request: Request) -> JSONResponse:
     if folder in tries and tries[folder][0] >= MAX_TRIES:
         return _refuse(429, f"This link has had {MAX_TRIES} tries. Create a new link.")
 
+    def refused(status: int, outcome: str, reason: str, code: str | None = None) -> JSONResponse:
+        """A try that stored nothing through the sender's doing, which counts."""
+        tries[folder] = tries.get(folder, (0, 0))[0] + 1, ticket["expires"]
+        log(outcome)
+        return _refuse(status, reason, coded(code))
+
     length = request.headers.get("content-length")
     if send:
         try:
@@ -178,12 +184,13 @@ async def upload(request: Request) -> JSONResponse:
     else:
         name, expected = ticket["name"], ticket["size"]
         if length is None:
-            log("wrong size")
-            return _refuse(411, "Send the file with its length, as the command that came with the link does.")
+            return refused(
+                411, "wrong size", "Send the file with its length, as the command that came with the link does."
+            )
         if int(length) != expected:
-            log("wrong size")
-            return _refuse(
+            return refused(
                 422,
+                "wrong size",
                 "This link takes only the file it was made for, and this one has another size. "
                 "Send that file to the same link, or create a new link for this one.",
                 "wrong_size",
@@ -206,12 +213,6 @@ async def upload(request: Request) -> JSONResponse:
         return _no_room(coded("no_room"))
 
     stored = False
-
-    def refused(status: int, outcome: str, reason: str, code: str | None = None) -> JSONResponse:
-        """A try that stored nothing through the sender's doing, which counts."""
-        tries[folder] = tries.get(folder, (0, 0))[0] + 1, ticket["expires"]
-        log(outcome)
-        return _refuse(status, reason, coded(code))
 
     def failed(exc: OSError) -> JSONResponse:
         """A failure of the service's own, which does not count."""
