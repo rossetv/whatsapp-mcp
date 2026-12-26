@@ -198,11 +198,24 @@ async def test_only_so_many_wait_at_once_and_the_one_turned_away_keeps_its_link(
     waiting = [await hand_over(app) for _ in range(upload_server.MAX_WAITING)]
     code, _, _ = uploads.create_send_ticket(tickets)
     full = await client.post("/drop", content=PDF, headers=headers(code))
-    assert full.status_code == 503 and "15 minutes" in full.json()["message"]
-    assert (full.json()["error"], full.headers["retry-after"]) == ("busy", "10")
+    # The other apps pass on "error" alone.
+    assert full.status_code == 503 and "15 minutes" in full.json()["error"]
+    assert full.headers["retry-after"] == "10"
     uploads.finish_send_file(tickets, waiting[0])
     upload_server.sweep_send(tickets, files)
     assert (await client.post("/drop", content=PDF, headers=headers(code))).status_code == 201
+
+
+@pytest.mark.parametrize("why", ["busy", "no room"])
+async def test_an_app_that_is_to_wait_is_told_so_in_the_error(app, monkeypatch, why):
+    client, _, files = app
+    code, file_id, _ = uploads.create_send_ticket(app[1])
+    if why == "busy":
+        monkeypatch.setitem(upload_server._under_way, files / file_id, 1)
+    else:
+        monkeypatch.setattr(upload_server, "_room", lambda *_: False)
+    answer = await client.post("/drop", content=PDF, headers=headers(code))
+    assert answer.status_code == 503 and "same link" in answer.json()["error"]
 
 
 async def test_only_one_of_many_claims_a_file(app):

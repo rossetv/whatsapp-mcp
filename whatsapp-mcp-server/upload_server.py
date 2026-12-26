@@ -113,13 +113,13 @@ def _waiting(files: Path) -> int:
     return sum(1 for folder in files.iterdir() if folder.is_dir() and any(folder.iterdir()))
 
 
-def _busy() -> JSONResponse:
-    return _refuse(503, "The upload service is busy. Wait and send to the same link.", "busy", **{"Retry-After": "10"})
+def _busy(code: str | None) -> JSONResponse:
+    return _refuse(503, "The upload service is busy. Wait and send to the same link.", code, **{"Retry-After": "10"})
 
 
-def _no_room() -> JSONResponse:
+def _no_room(code: str | None) -> JSONResponse:
     reason = "There is no room for the file now. Wait and send to the same link."
-    return _refuse(503, reason, "no_room", **{"Retry-After": "30"})
+    return _refuse(503, reason, code, **{"Retry-After": "30"})
 
 
 async def upload(request: Request) -> JSONResponse:
@@ -132,6 +132,10 @@ async def upload(request: Request) -> JSONResponse:
     def log(outcome: str) -> None:
         kind = "app" if send else "public"
         uploads.log(uploads.ticket_id(token), kind, request.state.received, outcome, giver)
+
+    def coded(code: str | None) -> str | None:
+        """The other apps pass on "error" alone, so to them it holds the words and no code."""
+        return None if send else code
 
     # Strangers are answered here, before they can take a place or cost anything.
     if send:
@@ -188,19 +192,18 @@ async def upload(request: Request) -> JSONResponse:
     # Nothing is awaited from here until the file is open, so no two uploads can take the same place or room.
     if folder in _under_way or (not send and sum(f.parent == files for f in _under_way) >= MAX_PUBLIC_UPLOADS):
         log("busy")
-        return _busy()
+        return _busy(coded("busy"))
     if send and _waiting(files) >= MAX_WAITING:
         log("busy")
         return _refuse(
             503,
             f"{MAX_WAITING} files are already waiting. Answer the open questions or wait up to "
             f"{uploads.TICKET_SECONDS // 60} minutes, then use this link again, or a new one if it has expired.",
-            "busy",
             **{"Retry-After": "10"},
         )
     if not _room(files, expected):
         log("no room")
-        return _no_room()
+        return _no_room(coded("no_room"))
 
     stored = False
 
@@ -208,13 +211,13 @@ async def upload(request: Request) -> JSONResponse:
         """A try that stored nothing through the sender's doing, which counts."""
         tries[folder] = tries.get(folder, (0, 0))[0] + 1, ticket["expires"]
         log(outcome)
-        return _refuse(status, reason, code)
+        return _refuse(status, reason, coded(code))
 
     def failed(exc: OSError) -> JSONResponse:
         """A failure of the service's own, which does not count."""
         if exc.errno in (errno.ENOSPC, errno.EDQUOT):
             log("no room")
-            return _no_room()
+            return _no_room(coded("no_room"))
         log("failed")
         return _refuse(500, "The upload service failed. Send the file to the same link again.")
 

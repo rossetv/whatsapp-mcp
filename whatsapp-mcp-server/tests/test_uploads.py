@@ -858,7 +858,8 @@ async def test_reading_stops_once_more_came_than_was_announced(tmp_path, monkeyp
     async with app_on(tickets, files, send) as client:
         answer = await client.post("/drop", content=body(), headers=given)
 
-    assert (answer.status_code, answer.json()["error"]) == (422, "wrong_size")
+    assert answer.status_code == 422
+    assert answer.json()["error"] == ("More came than the length that was announced." if send else "wrong_size")
     assert len(read) == 2 and stored(files) == []
 
 
