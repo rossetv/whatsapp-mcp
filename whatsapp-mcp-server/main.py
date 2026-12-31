@@ -746,6 +746,7 @@ def download_media(message_id: str, chat_jid: str) -> dict[str, Any]:
     """Download media from a WhatsApp message and get the local file path.
 
     The server may delete the file once it was sent or copied to another app, or some minutes after the download.
+    A file WhatsApp has deleted is asked of the person's phone, which can take a minute.
 
     Args:
         message_id: The ID of the message containing the media
@@ -848,8 +849,8 @@ async def transcribe_audio(message_id: str, chat_jid: str, force: bool = False) 
             # Looked for again: the call ahead may have stored it, and then nothing is fetched.
             if not force and (stored := await _off_loop(_stored_transcript, message_id, chat_jid)):
                 return stored
-            # WhatsApp expires media server-side after a few weeks, so the file has to be on disk. In the media
-            # turn: a copy to another app deletes what it saved, and must not do so between this look and its use.
+            # The file has to be on disk: it is fetched, or asked of the phone once WhatsApp no longer gives it out.
+            # In the media turn: a copy to another app deletes what it saved, and must not do so before its use.
             async with _media_turn:
                 # Not _off_loop: a cancelled call must still learn what was fetched, to delete it.
                 file_path, fetched = await anyio.to_thread.run_sync(fetch_media, message_id, chat_jid)

@@ -20,7 +20,7 @@ WHATSAPP_BRIDGE_PORT=9090 go run .
 | `WHATSAPP_BRIDGE_TOKEN` | made at first start | The API's password, of 16 characters or more. The MCP server needs the same one |
 | `WHATSAPP_MEDIA_ROOTS` | `~/.local/share/whatsapp-mcp/outbox` | Folders that files may be sent from: absolute paths, separated by `:` (`;` on Windows) |
 | `WHATSAPP_SEND_FILES` | unset | Folder of [files waiting for a yes](#hand-files-between-your-apps). `/send` refuses what is in it |
-| `WHATSAPP_AUTO_DOWNLOAD_MEDIA` | `true` | Saves attachments as they arrive. If `false`, they are fetched when asked for, which fails once WhatsApp has deleted them. Files over 64 MB are not fetched |
+| `WHATSAPP_AUTO_DOWNLOAD_MEDIA` | `true` | Saves attachments as they arrive. If `false`, they are fetched when asked for; one that WhatsApp has deleted then has to come from your phone. Files over 64 MB are not fetched |
 | `WHATSAPP_DEVICE_NAME` | `whatsmeow` | Name under Linked devices. Takes effect the next time you link |
 | `WEBHOOK_ENABLED` | `true` | Sends each new message to `WEBHOOK_URL` |
 | `WEBHOOK_URL` | `http://localhost:8769/whatsapp/webhook` | Where [webhooks](bridge-api.md#webhooks) go |

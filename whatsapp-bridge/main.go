@@ -2486,7 +2486,11 @@ func (d *MediaDownloader) GetMediaType() whatsmeow.MediaType {
 // exact predicate downloadMedia enforces, instead of a hand-copied duplicate
 // that can silently drift from it.
 func hasCompleteMediaInfo(url string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) bool {
-	return url != "" && len(mediaKey) != 0 && len(fileSHA256) != 0 && len(fileEncSHA256) != 0 && fileLength != 0
+	return url != "" && hasMediaKeys(mediaKey, fileSHA256, fileEncSHA256, fileLength)
+}
+
+func hasMediaKeys(mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) bool {
+	return len(mediaKey) != 0 && len(fileSHA256) != 0 && len(fileEncSHA256) != 0 && fileLength != 0
 }
 
 // requestedDownloadTimeout ends a download just before the MCP server stops waiting for it, after two minutes.
@@ -2516,10 +2520,16 @@ func mediaHTTPClient(base http.RoundTripper) *http.Client {
 	return &http.Client{Transport: cappedMedia{base}}
 }
 
-// newWhatsAppClient makes every client the bridge uses, so that each one caps its chat file downloads.
+// newWhatsAppClient makes every client the bridge uses, so that each one caps its chat file
+// downloads and passes the phone's answers to whoever waits for them.
 func newWhatsAppClient(device *store.Device, log waLog.Logger) *whatsmeow.Client {
 	client := whatsmeow.NewClient(device, redacting(log))
 	client.SetMediaHTTPClient(mediaHTTPClient(http.DefaultTransport.(*http.Transport).Clone()))
+	client.AddEventHandler(func(evt any) {
+		if answer, ok := evt.(*events.MediaRetry); ok {
+			deliverMediaRetry(answer)
+		}
+	})
 	return client
 }
 
@@ -2530,6 +2540,8 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 
 // Function to download media from a message
 func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+	deadline := time.Now().Add(timeout)
+
 	// Query the database for the message including timestamp
 	var mediaType, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
@@ -2574,8 +2586,13 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 		return true, mediaType, filename, absPath, nil
 	}
 
+	// The phone gives a new address, so a file stored without one can still be asked of it.
+	// Only for a download somebody waits for: a history sync would flood the phone.
+	fromPhone := timeout > 0 && !hasMediaPath(url)
+
 	// If we don't have all the media info we need, we can't download
-	if !hasCompleteMediaInfo(url, mediaKey, fileSHA256, fileEncSHA256, fileLength) {
+	if !hasCompleteMediaInfo(url, mediaKey, fileSHA256, fileEncSHA256, fileLength) &&
+		!(fromPhone && hasMediaKeys(mediaKey, fileSHA256, fileEncSHA256, fileLength)) {
 		return false, "", "", "", fmt.Errorf("incomplete media information for download")
 	}
 	if fileLength > maxMediaBytes {
@@ -2618,7 +2635,13 @@ func downloadMediaWithin(timeout time.Duration, written *bool, client *whatsmeow
 	}
 
 	// Download the media using whatsmeow client
-	mediaData, err := downloadMediaData(client, downloader)
+	var mediaData []byte
+	if !fromPhone {
+		mediaData, err = downloadMediaData(client, downloader)
+	}
+	if fromPhone || (timeout > 0 && isDeletedFromServers(err)) {
+		mediaData, err = downloadFromPhone(deadline, client, messageStore, messageID, chatJID, downloader)
+	}
 	if errors.As(err, new(*http.MaxBytesError)) {
 		err = errChatFileTooLarge
 	}
@@ -3045,10 +3068,15 @@ func newRESTMux(client *whatsmeow.Client, messageStore *MessageStore, port int, 
 			if errors.Is(err, errChatFileTooLarge) {
 				status = http.StatusRequestEntityTooLarge
 			}
+			message := fmt.Sprintf("Failed to download media: %s", errMsg)
+			var gone mediaGoneError
+			if errors.As(err, &gone) {
+				status, message = http.StatusGone, gone.Error()
+			}
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(DownloadMediaResponse{
 				Success: false,
-				Message: fmt.Sprintf("Failed to download media: %s", errMsg),
+				Message: message,
 			})
 			return
 		}
