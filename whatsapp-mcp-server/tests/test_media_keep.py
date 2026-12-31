@@ -19,6 +19,7 @@ import whatsapp
 
 CHAT = "15550001111@s.whatsapp.net"
 TOO_LARGE = "Failed to download media: larger than 64 MB, so it is not fetched"
+DELETED = "WhatsApp no longer gives out this file, and your phone does not have it any more"
 
 
 @pytest.fixture
@@ -120,16 +121,27 @@ def test_a_sent_file_outside_the_chats_folders_and_a_link_stay(store, tmp_path, 
     assert own.exists() and link.is_symlink()
 
 
-def test_the_bridges_refusal_reaches_a_copy_to_another_app(store, monkeypatch):
+@pytest.mark.parametrize(
+    ("status", "reason", "told"),
+    [
+        (413, TOO_LARGE, f"{TOO_LARGE}. Skip this file and report it."),
+        (410, DELETED, f"{DELETED}. For now, skip this file and report it."),
+    ],
+)
+def test_the_bridges_refusal_reaches_a_copy_to_another_app(store, monkeypatch, status, reason, told):
     database = sqlite3.connect(store / "messages.db")
     database.execute("CREATE TABLE messages (id, chat_jid, media_type, filename, timestamp)")
     database.execute("INSERT INTO messages VALUES ('m1', ?, 'video', NULL, NULL)", (CHAT,))
     database.commit()
     database.close()
-    monkeypatch.setattr(whatsapp, "fetch_media", Mock(side_effect=whatsapp.NotFetchedError(TOO_LARGE)))
+    refusal = Mock(status_code=status)
+    refusal.json.return_value = {"success": False, "message": reason}
+    monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: refusal)
 
-    with pytest.raises(whatsapp.HandoverError, match="larger than 64 MB"):
+    with pytest.raises(whatsapp.HandoverError) as raised:
         whatsapp.media_for_handover("m1", CHAT)
+
+    assert str(raised.value) == told
 
 
 def copy_to_app(monkeypatch, path, result):
@@ -233,9 +245,10 @@ def test_a_chat_file_that_cannot_be_deleted_is_logged_once_without_a_name_when_o
 
 
 @pytest.mark.parametrize("tool", ["download_media", "view_media", "transcribe_audio"])
-async def test_the_bridges_refusal_of_a_large_file_reaches_the_caller(store, monkeypatch, tool):
-    refusal = Mock(status_code=413)
-    refusal.json.return_value = {"success": False, "message": TOO_LARGE}
+@pytest.mark.parametrize(("status", "reason"), [(413, TOO_LARGE), (410, DELETED)])
+async def test_the_bridges_refusal_of_a_file_reaches_the_caller(store, monkeypatch, tool, status, reason):
+    refusal = Mock(status_code=status)
+    refusal.json.return_value = {"success": False, "message": reason}
     monkeypatch.setattr(whatsapp.requests, "post", lambda *a, **k: refusal)
     monkeypatch.setattr(transcription, "stored_transcript", lambda *_: None)
     # Another test loads whatsapp anew, after main took the class from it.
@@ -243,7 +256,7 @@ async def test_the_bridges_refusal_of_a_large_file_reaches_the_caller(store, mon
 
     result = await main.mcp.call_tool(tool, {"message_id": "m1", "chat_jid": CHAT})
 
-    assert json.loads(result.content[0].text) == {"success": False, "message": TOO_LARGE}
+    assert json.loads(result.content[0].text) == {"success": False, "message": reason}
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "soon", "1.5"])

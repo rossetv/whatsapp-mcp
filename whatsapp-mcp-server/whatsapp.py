@@ -1763,7 +1763,11 @@ def mark_messages_read(
 
 
 class NotFetchedError(Exception):
-    """A file the bridge will never fetch, in the bridge's words."""
+    """A file the bridge could not fetch for a reason worth telling, in the bridge's words."""
+
+
+class NotFetchedNowError(NotFetchedError):
+    """One that a later try may still get."""
 
 
 def download_media(message_id: str, chat_jid: str) -> str | None:
@@ -1784,7 +1788,7 @@ def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
 
     Raises:
         TimeoutError: when WhatsApp was too slow with a file that may still be there
-        NotFetchedError: when the bridge will never fetch this file
+        NotFetchedError: when the bridge says why it could not fetch this file
     """
     try:
         url = f"{WHATSAPP_API_BASE_URL}/download"
@@ -1794,12 +1798,16 @@ def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
 
         if response.status_code == 504:
             raise requests.ReadTimeout(response.text)
-        if response.status_code == 413:
+        if response.status_code in (410, 413):
             try:
                 reason = str(response.json()["message"])
             except (ValueError, KeyError, TypeError):
-                reason = "Failed to download media: it is too large, so it is not fetched"
-            raise NotFetchedError(reason)
+                reason = (
+                    "WhatsApp no longer gives out this file, and it could not be got back"
+                    if response.status_code == 410
+                    else "Failed to download media: it is too large, so it is not fetched"
+                )
+            raise (NotFetchedNowError if response.status_code == 410 else NotFetchedError)(reason)
         if response.status_code == 200:
             result = response.json()
             if result.get("success", False):
@@ -2022,7 +2030,8 @@ def media_for_handover(message_id: str, chat_jid: str) -> Media:
     except TimeoutError as e:
         raise HandoverError(f"{e}. If that fails too, skip this file and report it.") from e
     except NotFetchedError as e:
-        raise HandoverError(f"{e}. Skip this file and report it.") from e
+        skip = "For now, skip" if isinstance(e, NotFetchedNowError) else "Skip"
+        raise HandoverError(f"{e}. {skip} this file and report it.") from e
     if not path or not _in_media_folder(Path(path)) or not os.path.isfile(path):
         raise HandoverError(
             "The file could not be fetched: WhatsApp may no longer keep it, or the bridge is not running. "

@@ -26,7 +26,7 @@ A chat you mark as unread on your phone still shows as read here.
 | `download_media` | Saves an attachment and gives its path on your computer |
 | `transcribe_audio` | Turns a voice note into text; [set it up first](configuration.md#voice-notes) |
 
-Reading never marks anything as read. WhatsApp deletes old attachments from its servers, so download the ones you need. Files over 64 MB are not fetched. You can have saved files [deleted after use](configuration.md#mcp-server).
+Reading never marks anything as read. WhatsApp deletes old attachments from its servers. The bridge then asks your phone for the file, which works while the phone is online and still has it, and can take a minute. Files over 64 MB are not fetched. You can have saved files [deleted after use](configuration.md#mcp-server).
 
 ## Send
 
