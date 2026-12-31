@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="532" viewBox="0 0 830 532" role="img" aria-label="You ask when the warranty in a PDF from Alice ends. Claude asks view_media, the bridge fetches the file, a sandbox with no files and no network opens it, and the page comes back as text and a picture, so Claude answers. A PDF that is locked, damaged or too heavy is refused with the reason."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8.9s linear infinite}
+@keyframes k0{0%,5.64%{opacity:0}7.9%,13.54%{opacity:1}15.8%,100%{opacity:0}}@keyframes k1{0%,12.41%{opacity:0;stroke-dashoffset:37}12.64%{opacity:1;stroke-dashoffset:37}15.13%,18.52%{opacity:1;stroke-dashoffset:0}21.9%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,12.41%{transform:translate(260px,138px);opacity:0}12.75%{transform:translate(260px,138px);opacity:1}15.13%{transform:translate(297px,138px);opacity:1}17.39%,100%{transform:translate(297px,138px);opacity:0}}@keyframes k3{0%,15.13%{opacity:0}17.39%,23.03%{opacity:1}25.29%,100%{opacity:0}}@keyframes k4{0%,21.9%{opacity:0;stroke-dashoffset:37}22.13%{opacity:1;stroke-dashoffset:37}24.62%,28.01%{opacity:1;stroke-dashoffset:0}31.39%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,21.9%{transform:translate(533px,138px);opacity:0}22.24%{transform:translate(533px,138px);opacity:1}24.62%{transform:translate(570px,138px);opacity:1}26.88%,100%{transform:translate(570px,138px);opacity:0}}@keyframes k6{0%,24.62%{opacity:0}26.88%,32.52%{opacity:1}34.78%,100%{opacity:0}}@keyframes k7{0%,31.39%{opacity:0;stroke-dashoffset:66}31.62%{opacity:1;stroke-dashoffset:66}34.48%,37.87%{opacity:1;stroke-dashoffset:0}41.25%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,31.39%{transform:translate(688px,180px);opacity:0}31.73%{transform:translate(688px,180px);opacity:1}34.48%{transform:translate(688px,246px);opacity:1}36.74%,100%{transform:translate(688px,246px);opacity:0}}@keyframes k9{0%,34.48%{opacity:0}36.74%,42.38%{opacity:1}44.64%,100%{opacity:0}}@keyframes k10{0%,41.25%{opacity:0;stroke-dashoffset:37}41.48%{opacity:1;stroke-dashoffset:37}43.97%,47.36%{opacity:1;stroke-dashoffset:0}50.74%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,41.25%{transform:translate(570px,307px);opacity:0}41.59%{transform:translate(570px,307px);opacity:1}43.97%{transform:translate(533px,307px);opacity:1}46.23%,100%{transform:translate(533px,307px);opacity:0}}@keyframes k12{0%,43.97%{opacity:0}46.23%,51.87%{opacity:1}54.13%,100%{opacity:0}}@keyframes k13{0%,50.74%{opacity:0;stroke-dashoffset:37}50.97%{opacity:1;stroke-dashoffset:37}53.46%,56.85%{opacity:1;stroke-dashoffset:0}60.23%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k14{0%,50.74%{transform:translate(297px,307px);opacity:0}51.08%{transform:translate(297px,307px);opacity:1}53.46%{transform:translate(260px,307px);opacity:1}55.72%,100%{transform:translate(260px,307px);opacity:0}}@keyframes k15{0%,53.46%{opacity:0}55.72%,61.36%{opacity:1}63.62%,100%{opacity:0}}@keyframes k16{0%,64.75%{opacity:0}67%,72.65%{opacity:1}74.9%,100%{opacity:0}}@keyframes k17{0%,71.52%{opacity:0;stroke-dashoffset:66}71.74%{opacity:1;stroke-dashoffset:66}74.6%,77.98%{opacity:1;stroke-dashoffset:0}81.37%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%,71.52%{transform:translate(688px,180px);opacity:0}71.86%{transform:translate(688px,180px);opacity:1}74.6%{transform:translate(688px,246px);opacity:1}76.85%,100%{transform:translate(688px,246px);opacity:0}}@keyframes k19{0%,74.6%{opacity:0}76.85%,82.5%{opacity:1}84.75%,100%{opacity:0}}@keyframes k20{0%,81.37%{opacity:0;stroke-dashoffset:46}81.59%{opacity:1;stroke-dashoffset:46}84.2%,87.59%{opacity:1;stroke-dashoffset:0}90.97%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k21{0%,81.37%{transform:translate(688px,368px);opacity:0}81.71%{transform:translate(688px,368px);opacity:1}84.2%{transform:translate(688px,414px);opacity:1}86.46%,100%{transform:translate(688px,414px);opacity:0}}@keyframes k22{0%,84.2%{opacity:0}86.46%,92.1%{opacity:1}94.36%,100%{opacity:0}}@keyframes k23{0%,5.64%{opacity:0}7.9%,61.36%{opacity:1}63.62%,100%{opacity:0}}@keyframes k24{0%,64.75%{opacity:0}67%,92.1%{opacity:1}94.36%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="531" rx="14" class="page"/>
+<text x="24" y="40" textLength="338.8" class="f-title c-ink">Claude reads a PDF sent in a chat</text>
+<text x="24" y="63" textLength="503.8" class="f-sub c-quiet">Each page comes back as its text and a picture, with no copy in another app.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k23">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="90" textLength="258.2" class="f-label c-blue">The usual case: the pages, then the answer.</text>
+<circle cx="332.2" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k24">
+<circle cx="332.2" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="346.2" y="90" textLength="226.2" class="f-label c-grey">A PDF that cannot be shown says why.</text>
+<g transform="translate(0 28)">
+<rect x="24" y="97.5" width="236" height="84" rx="10" class="shade"/>
+<rect x="24" y="96" width="236" height="84" rx="10" class="card"/>
+<rect x="36" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 128.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="76" y="117.8" textLength="23.5" class="f-bold c-ink">You</text>
+<text x="76" y="134.3" textLength="143.5" class="f-small c-quiet">“When does the warranty</text>
+<text x="76" y="150.8" textLength="87.8" class="f-small c-quiet">in the PDF from</text>
+<text x="76" y="167.3" textLength="63.9" class="f-small c-quiet">Alice end?”</text>
+<rect x="297" y="97.5" width="236" height="84" rx="10" class="shade"/>
+<rect x="297" y="96" width="236" height="84" rx="10" class="card marked"/>
+<rect x="309" y="123" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(314.4 128.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="349" y="126" textLength="44.2" class="f-bold c-ink">Claude</text>
+<text x="349" y="142.5" textLength="113.8" class="f-small c-quiet">asks view_media for</text>
+<text x="349" y="159" textLength="76.3" class="f-small c-quiet">that message</text>
+<rect x="570" y="97.5" width="236" height="84" rx="10" class="shade"/>
+<rect x="570" y="96" width="236" height="84" rx="10" class="card"/>
+<rect x="582" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(587.4 128.4) scale(0.8)" class="icon s-white"><rect x="3.6" y="3.6" width="7" height="7" rx="1.6"/><rect x="13.4" y="3.6" width="7" height="7" rx="1.6"/><rect x="3.6" y="13.4" width="7" height="7" rx="1.6"/><rect x="13.4" y="13.4" width="7" height="7" rx="1.6"/></g>
+<text x="622" y="126" textLength="68.4" class="f-bold c-ink">The bridge</text>
+<text x="622" y="142.5" textLength="84.3" class="f-small c-quiet">fetches the file</text>
+<text x="622" y="159" textLength="88.1" class="f-small c-quiet">from WhatsApp</text>
+<rect x="570" y="247.5" width="236" height="122" rx="10" class="shade"/>
+<rect x="570" y="246" width="236" height="122" rx="10" class="tint-blue marked"/>
+<rect x="582" y="292" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(587.4 297.4) scale(0.8)" class="icon s-white"><rect x="5" y="10.8" width="14" height="9.6" rx="2.2"/><path d="M8.2 10.8V7.7a3.8 3.8 0 0 1 7.6 0v3.1M12 14.6v2.2"/></g>
+<text x="622" y="278.5" textLength="66.2" class="f-bold c-ink">A sandbox</text>
+<text x="622" y="295" textLength="151.7" class="f-small c-quiet">opens the PDF: no files, no</text>
+<text x="622" y="311.5" textLength="111.2" class="f-small c-quiet">network, 256 MB of</text>
+<text x="622" y="328" textLength="139.8" class="f-small c-quiet">memory and 30 seconds</text>
+<text x="622" y="344.5" textLength="42.5" class="f-small c-quiet">at most</text>
+<rect x="297" y="247.5" width="236" height="122" rx="10" class="shade"/>
+<rect x="297" y="246" width="236" height="122" rx="10" class="tint-blue marked"/>
+<rect x="309" y="292" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(314.4 297.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="349" y="286.8" textLength="68.9" class="f-bold c-ink">Page 1 of 2</text>
+<text x="349" y="303.3" textLength="134.3" class="f-small c-quiet">its text, and a picture of</text>
+<text x="349" y="319.8" textLength="144.4" class="f-small c-quiet">the page: sharper when it</text>
+<text x="349" y="336.3" textLength="118.7" class="f-small c-quiet">is a scan with no text</text>
+<rect x="24" y="247.5" width="236" height="122" rx="10" class="shade"/>
+<rect x="24" y="246" width="236" height="122" rx="10" class="card"/>
+<rect x="36" y="292" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 297.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="76" y="295" textLength="100" class="f-bold c-ink">Claude answers</text>
+<text x="76" y="311.5" textLength="145.1" class="f-small c-quiet">“Until 14 March 2031. It is</text>
+<text x="76" y="328" textLength="61.7" class="f-small c-quiet">on page 1.”</text>
+<rect x="297" y="415.5" width="509" height="66" rx="10" class="shade"/>
+<rect x="297" y="414" width="509" height="66" rx="10" class="tint-blue marked"/>
+<rect x="309" y="432" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(314.4 437.4) scale(0.8)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="349" y="443.3" textLength="127.6" class="f-bold c-ink">Not shown, and why</text>
+<text x="349" y="459.8" textLength="389.1" class="f-small c-quiet">locked with a password, damaged, or too heavy: Claude is told which</text>
+<path d="M260 138L297 138" class="line"/>
+<path d="M292.2 134.4L297 138L292.2 141.6" class="line"/>
+<path d="M533 138L570 138" class="line"/>
+<path d="M565.2 134.4L570 138L565.2 141.6" class="line"/>
+<path d="M688 180L688 246" class="line"/>
+<path d="M684.4 241.2L688 246L691.6 241.2" class="line"/>
+<text x="700" y="217" textLength="44.9" class="f-small c-quiet">the PDF</text>
+<path d="M570 307L533 307" class="line"/>
+<path d="M537.8 303.4L533 307L537.8 310.6" class="line"/>
+<path d="M297 307L260 307" class="line"/>
+<path d="M264.8 303.4L260 307L264.8 310.6" class="line"/>
+<path d="M688 368L688 414" class="line"/>
+<path d="M684.4 409.2L688 414L691.6 409.2" class="line"/>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="95" width="238" height="86" rx="11" class="ring l-blue"/>
+</g>
+<path d="M260 138L297 138" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="296" y="95" width="238" height="86" rx="11" class="ring l-blue"/>
+</g>
+<path d="M533 138L570 138" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="569" y="95" width="238" height="86" rx="11" class="ring l-blue"/>
+</g>
+<path d="M688 180L688 246" stroke-dasharray="66" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="569" y="245" width="238" height="124" rx="11" class="ring l-blue"/>
+</g>
+<path d="M570 307L533 307" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k12">
+<rect x="296" y="245" width="238" height="124" rx="11" class="ring l-blue"/>
+</g>
+<path d="M297 307L260 307" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k13"/>
+<g class="play" style="animation-name:k14"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k15">
+<rect x="23" y="245" width="238" height="124" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k16">
+<rect x="569" y="95" width="238" height="86" rx="11" class="ring l-grey"/>
+</g>
+<path d="M688 180L688 246" stroke-dasharray="66" class="play hot l-grey" style="animation-name:k17"/>
+<g class="play" style="animation-name:k18"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k19">
+<rect x="569" y="245" width="238" height="124" rx="11" class="ring l-grey"/>
+</g>
+<path d="M688 368L688 414" stroke-dasharray="46" class="play hot l-grey" style="animation-name:k20"/>
+<g class="play" style="animation-name:k21"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k22">
+<rect x="296" y="413" width="511" height="68" rx="11" class="ring l-grey"/>
+</g>
+<rect x="441.9" y="85" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="451.9" y="100.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="744.9" y="235" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="250.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="471.9" y="235" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="481.9" y="250.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="403" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="418.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>
