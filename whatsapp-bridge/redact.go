@@ -16,15 +16,24 @@ var (
 	// description. Only its tag is left, also where an error quotes it.
 	logNode    = regexp.MustCompile(`(?s)<([A-Za-z_][\w:.-]*)[\s/>].*>`)
 	logAddress = regexp.MustCompile(`[0-9A-Za-z._:+-]+@(s\.whatsapp\.net|c\.us|lid|g\.us|newsletter|broadcast|hosted\.lid|hosted|bot|msgr|interop)`)
+	// A link to a file carries the signature that opens it. Its host stays.
+	logURL = regexp.MustCompile(`(https?://[^\s/"'?#]+)[^\s"']*`)
 	// A phone number on its own, with the device whatsmeow adds: 15550100123_1:4. The word
-	// boundaries spare the digits inside a message's id.
-	logNumber = regexp.MustCompile(`\b[0-9]{7,}(_[0-9]+)?(:[0-9]+)?\b`)
+	// boundaries spare the digits inside a message's id. The first half is a WhatsApp version,
+	// which stays: it is what a refused client is mended with.
+	logNumber = regexp.MustCompile(`\b2\.[0-9]{4}\.[0-9]+\b|\b[0-9]{7,}(_[0-9]+)?(:[0-9]+)?\b`)
 )
 
 func redactText(s string) string {
 	s = logNode.ReplaceAllString(s, "<$1>")
+	s = logURL.ReplaceAllString(s, "$1/?")
 	s = logAddress.ReplaceAllString(s, "?@$1")
-	return logNumber.ReplaceAllString(s, "?")
+	return logNumber.ReplaceAllStringFunc(s, func(found string) string {
+		if strings.Contains(found, ".") {
+			return found
+		}
+		return "?"
+	})
 }
 
 // redactedArg formats its value as the verb asks and then takes the private parts out.

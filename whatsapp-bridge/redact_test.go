@@ -53,6 +53,15 @@ func TestLogLinesAreRedacted(t *testing.T) {
 			"%d bytes at %d, %.1f s, %q", []any{16777216, int64(1800000000), 2.5, "3EB0AB"},
 			`16777216 bytes at 1800000000, 2.5 s, "3EB0AB"`,
 		},
+		"link to a file": {
+			"Failed to download media: %v",
+			[]any{errors.New(`Get "https://mmg.example.net/v/t62/15550100123.enc?oh=01_SECRET&oe=6A": EOF`)},
+			`Failed to download media: Get "https://mmg.example.net/?": EOF`,
+		},
+		"version": {
+			"WhatsApp refused version %s of %s", []any{"2.3000.1034567890", "15550100123"},
+			"WhatsApp refused version 2.3000.1034567890 of ?",
+		},
 		"type": {"handling a %T: %v", []any{node, errors.New("15550100123 gone")}, "handling a *binary.Node: ? gone"},
 	} {
 		var entries []string
