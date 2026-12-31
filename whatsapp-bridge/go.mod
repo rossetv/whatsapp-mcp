@@ -1,10 +1,12 @@
 module whatsapp-client
 
-go 1.26.0
+go 1.26.7
 
 require (
+	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/mdp/qrterminal v1.0.1
+	github.com/tetratelabs/wazero v1.12.0
 	go.mau.fi/whatsmeow v0.0.0-20261221172530-a05cc9d48b9a
 	golang.org/x/image v0.49.0
 	google.golang.org/protobuf v1.36.12
@@ -16,6 +18,7 @@ require (
 	github.com/coder/websocket v1.8.16 // indirect
 	github.com/elliotchance/orderedmap/v3 v3.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/petermattis/goid v0.0.0-20261216001037-62aa10022a66 // indirect

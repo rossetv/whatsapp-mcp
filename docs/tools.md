@@ -22,11 +22,13 @@ A chat you mark as unread on your phone still shows as read here.
 | `list_messages` | Finds messages by text, chat, sender or date, up to 500 at a time |
 | `get_message_context` | Shows the messages around one message |
 | `get_last_interaction` | Shows the last message with a contact |
-| `view_media` | Shows a picture, shrunk to the size asked for; with FFmpeg, also the first frame of a video |
+| `view_media` | Shows a picture, shrunk to the size asked for, or a PDF, each page as its text and a picture; with FFmpeg, also the first frame of a video |
 | `download_media` | Saves an attachment and gives its path on your computer |
 | `transcribe_audio` | Turns a voice note into text; [set it up first](configuration.md#voice-notes) |
 
 Reading never marks anything as read. WhatsApp deletes old attachments from its servers. The bridge then asks your phone for the file, which works while the phone is online and still has it, and can take a minute. Files over 64 MB are not fetched. You can have saved files [deleted after use](configuration.md#mcp-server).
+
+A long PDF comes a few pages at a time, and the AI asks for the next ones. A PDF of over 32 MB, or locked with a password, is not shown.
 
 ## Send
 

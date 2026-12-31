@@ -37,6 +37,15 @@ def is_audio(path: str | Path) -> bool:
     return Path(path).suffix.lower() in AUDIO_SUFFIXES
 
 
+def is_pdf(path: str | Path) -> bool:
+    """True when the file is a PDF. Readers accept other bytes before its header."""
+    try:
+        with open(path, "rb") as file:
+            return b"%PDF-" in file.read(1024)
+    except OSError:
+        return False
+
+
 def ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 

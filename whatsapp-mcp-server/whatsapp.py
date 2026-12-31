@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -1836,17 +1837,28 @@ def fetch_media(message_id: str, chat_jid: str) -> tuple[str | None, bool]:
         return None, False
 
 
-def preview_media(message_id: str, chat_jid: str, max_dimension: int) -> bytes:
-    """Ask the bridge for a message's picture as a JPEG whose longer side is at most max_dimension."""
+def _ask_for_preview(endpoint: str, payload: dict[str, Any], what: str) -> requests.Response:
+    """Post to one of the bridge's endpoints that make something viewable out of an attachment."""
     try:
-        response = requests.post(
-            f"{WHATSAPP_API_BASE_URL}/preview",
-            json={"message_id": message_id, "chat_jid": chat_jid, "max_dimension": max_dimension},
-            headers=_bridge_headers(),
-            timeout=(5, 120),
+        return requests.post(
+            f"{WHATSAPP_API_BASE_URL}/{endpoint}", json=payload, headers=_bridge_headers(), timeout=(5, 120)
         )
     except requests.RequestException as e:
-        raise PreviewError(f"The bridge could not be asked for this picture: {e}") from e
+        raise PreviewError(f"The bridge could not be asked for {what}: {e}") from e
+
+
+def _refusal(response: requests.Response) -> str:
+    """Why the bridge did not give what was asked."""
+    try:
+        return response.json()["message"]
+    except (ValueError, KeyError, TypeError):
+        return f"HTTP {response.status_code} - {response.text[:200]}"
+
+
+def preview_media(message_id: str, chat_jid: str, max_dimension: int) -> bytes:
+    """Ask the bridge for a message's picture as a JPEG whose longer side is at most max_dimension."""
+    payload = {"message_id": message_id, "chat_jid": chat_jid, "max_dimension": max_dimension}
+    response = _ask_for_preview("preview", payload, "this picture")
     if response.status_code == 200 and response.headers.get("Content-Type") == "image/jpeg":
         return response.content
     if response.status_code == 404:
@@ -1854,11 +1866,28 @@ def preview_media(message_id: str, chat_jid: str, max_dimension: int) -> bytes:
             "This picture cannot be shown: ffmpeg is not installed, and the bridge is too old to shrink pictures. "
             "Update the bridge."
         )
-    try:
-        reason = response.json()["message"]
-    except (ValueError, KeyError, TypeError):
-        reason = f"HTTP {response.status_code} - {response.text[:200]}"
-    raise PreviewError(f"ffmpeg is not installed, and the bridge could not show this instead: {reason}")
+    raise PreviewError(f"ffmpeg is not installed, and the bridge could not show this instead: {_refusal(response)}")
+
+
+def preview_pdf(message_id: str, chat_jid: str, page: int, max_dimension: int) -> tuple[int, list[dict[str, Any]]]:
+    """Ask the bridge for the pages of a PDF from page on; a max_dimension of 0 leaves the size to it.
+
+    Returns how many pages the PDF has, and those in this answer, at least one: page, text, cut and
+    picture, a JPEG, or page and damaged.
+    """
+    payload = {"message_id": message_id, "chat_jid": chat_jid, "page": page, "max_dimension": max_dimension}
+    response = _ask_for_preview("pdf", payload, "this PDF")
+    if response.status_code == 404:
+        raise PreviewError("This PDF cannot be shown: the bridge is too old to read PDFs. Update the bridge.")
+    if response.status_code == 200:
+        try:
+            answer = response.json()
+            shown = [{**one, "picture": base64.b64decode(one["picture"] or "")} for one in answer["shown"]]
+            if shown:
+                return answer["pages"], shown
+        except (ValueError, KeyError, TypeError):
+            pass
+    raise PreviewError(f"The bridge could not show this PDF: {_refusal(response)}")
 
 
 class HandoverError(ValueError):
