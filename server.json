@@ -86,7 +86,7 @@
     },
     {
       "name": "view_media",
-      "description": "Show a picture, or a video's first frame"
+      "description": "Show a picture, a PDF's pages, or a video's first frame"
     },
     {
       "name": "transcribe_audio",

@@ -18,6 +18,7 @@ curl http://127.0.0.1:8080/api/health \
 | `POST /typing` | `recipient`, `is_typing` | Shows or hides "typing…" |
 | `POST /download` | `message_id`, `chat_jid` | Saves an attachment and gives its path |
 | `POST /preview` | `message_id`, `chat_jid`, `max_dimension` | Gives a picture as a JPEG, its longer side at most `max_dimension` pixels (1 to 2048) |
+| `POST /pdf` | `message_id`, `chat_jid`, `page`, `max_dimension` | Gives the pages of a PDF from `page` on, each as text and a JPEG |
 | `POST /history` | `chat_jid`, `count` | Asks for [older messages](history.md) |
 | `POST /send-handed` | `recipient`, `path`, `file_name`, `caption`, `sha256` | Sends a file that waits in `WHATSAPP_SEND_FILES` |
 | `POST /recipient` | `jid` | Says what a recipient is |
@@ -41,6 +42,8 @@ curl http://127.0.0.1:8080/api/health \
 | PNG with 16 bits per colour | 16 |
 
 Rarer kinds, such as a CMYK JPEG, may have fewer. No side may be longer than 65,535 pixels. A refusal says which limit was passed.
+
+`/pdf` reads files of up to 32 MB. It answers `pages`, how many the PDF has, and `shown`, those that fit in one answer (20 pages, 512 KB of pictures and 60,000 characters of text, but always one page): `page`, `text`, `cut` when the text was shortened, and `picture` in base64, or `damaged` for a page that cannot be shown. Ask again from the next `page` for more. Without a `max_dimension` a page's longer side is 1024 pixels, or 1568 where the page has little or no text of its own, such as a scan. Reading the pages may take 30 seconds and 256 MB of memory; a page that needs more is refused. The first PDF after a start takes a few seconds longer.
 
 ## Webhooks
 

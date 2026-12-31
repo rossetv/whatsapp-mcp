@@ -46,6 +46,8 @@ For Claude Desktop (`claude_desktop_config.json`) or Cursor (`~/.cursor/mcp.json
 >
 > *"Transcribe the voice note Sam sent."*
 >
+> *"When does the warranty in the PDF from Alice end?"*
+>
 > *"Send report.pdf to the team group."*
 
 Files you send must be in `~/.local/share/whatsapp-mcp/outbox`, unless [another of your apps hands them over](docs/uploads.md#files-from-your-other-apps). See [every tool](docs/tools.md).

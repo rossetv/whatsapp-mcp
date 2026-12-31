@@ -45,11 +45,11 @@ const (
 var (
 	errPreviewFormat  = errors.New("this is not a JPEG, PNG, GIF or WebP picture")
 	errPreviewDamaged = errors.New("the picture is damaged or of a kind that cannot be read")
-	errPreviewBytes   = fmt.Errorf("the picture's file is larger than the %d MB limit", maxPreviewFileBytes>>20)
+	errPreviewBytes   = fmt.Errorf("the message's file is larger than the %d MB limit", maxPreviewFileBytes>>20)
 	errPreviewScans   = errors.New("the picture is a JPEG with more scans than a real one has")
 )
 
-// previewSlot lets one picture be decoded at a time.
+// previewSlot lets one picture or PDF be worked on at a time.
 var previewSlot = make(chan struct{}, 1)
 
 // PreviewRequest is the body of POST /api/preview.
@@ -59,10 +59,36 @@ type PreviewRequest struct {
 	MaxDimension int    `json:"max_dimension"`
 }
 
-// registerPreviewEndpoint wires POST /api/preview onto an existing mux. It answers
-// a JPEG, or a DownloadMediaResponse that says why there is none.
+// mediaRequest is a request for something made out of a message's attachment.
+type mediaRequest interface {
+	message() (messageID, chatJID string)
+	check() error
+	answer(ctx context.Context, path string) (contentType string, body []byte, err error)
+}
+
+func (req *PreviewRequest) message() (string, string) { return req.MessageID, req.ChatJID }
+
+func (req *PreviewRequest) check() error {
+	if req.MaxDimension < 1 || req.MaxDimension > maxPreviewDimension {
+		return fmt.Errorf("max_dimension must be from 1 to %d", maxPreviewDimension)
+	}
+	return nil
+}
+
+func (req *PreviewRequest) answer(ctx context.Context, path string) (string, []byte, error) {
+	preview, err := previewFile(ctx, path, req.MaxDimension)
+	return "image/jpeg", preview, err
+}
+
+// registerPreviewEndpoint wires POST /api/preview onto an existing mux. It answers a JPEG.
 func registerPreviewEndpoint(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc, client *whatsmeow.Client, messageStore *MessageStore) {
-	mux.HandleFunc("/api/preview", auth(func(w http.ResponseWriter, r *http.Request) {
+	registerMediaEndpoint(mux, "/api/preview", auth, client, messageStore, func() mediaRequest { return &PreviewRequest{} })
+}
+
+// registerMediaEndpoint answers what newRequest makes of a message's attachment,
+// or a DownloadMediaResponse that says why there is nothing.
+func registerMediaEndpoint(mux *http.ServeMux, pattern string, auth func(http.HandlerFunc) http.HandlerFunc, client *whatsmeow.Client, messageStore *MessageStore, newRequest func() mediaRequest) {
+	mux.HandleFunc(pattern, auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -78,46 +104,43 @@ func registerPreviewEndpoint(mux *http.ServeMux, auth func(http.HandlerFunc) htt
 			_ = json.NewEncoder(w).Encode(DownloadMediaResponse{Message: message})
 		}
 
-		var req PreviewRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		req := newRequest()
+		if err := json.NewDecoder(r.Body).Decode(req); err != nil {
 			refuse(http.StatusBadRequest, "Invalid request format")
 			return
 		}
-		if req.MessageID == "" || req.ChatJID == "" {
+		messageID, chatJID := req.message()
+		if messageID == "" || chatJID == "" {
 			refuse(http.StatusBadRequest, "Message ID and Chat JID are required")
 			return
 		}
-		if req.MaxDimension < 1 || req.MaxDimension > maxPreviewDimension {
-			refuse(http.StatusBadRequest, fmt.Sprintf("max_dimension must be from 1 to %d", maxPreviewDimension))
+		if err := req.check(); err != nil {
+			refuse(http.StatusBadRequest, err.Error())
 			return
 		}
 
-		_, _, _, path, err := downloadMedia(client, messageStore, req.MessageID, req.ChatJID)
+		_, _, _, path, err := downloadMedia(client, messageStore, messageID, chatJID)
 		if err != nil {
 			refuse(http.StatusInternalServerError, fmt.Sprintf("Failed to download media: %v", err))
 			return
 		}
-		preview, err := previewFile(r.Context(), path, req.MaxDimension)
+		contentType, body, err := req.answer(r.Context(), path)
 		if err != nil {
 			refuse(http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		w.Header().Set("Content-Type", "image/jpeg")
-		_, _ = w.Write(preview)
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write(body)
 	}))
 }
 
 // previewFile returns the picture at path as a JPEG whose longer side is at most limit.
 func previewFile(ctx context.Context, path string, limit int) ([]byte, error) {
-	select {
-	case previewSlot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	release, err := takePreviewSlot(ctx)
+	if err != nil {
+		return nil, err
 	}
-	defer func() {
-		debug.FreeOSMemory() // or the next picture would come on top of this one
-		<-previewSlot
-	}()
+	defer release()
 
 	data, err := readPreviewFile(path)
 	if err != nil {
@@ -126,22 +149,35 @@ func previewFile(ctx context.Context, path string, limit int) ([]byte, error) {
 	return renderPreview(data, limit)
 }
 
+// takePreviewSlot waits for the turn to work on an attachment; release ends it.
+func takePreviewSlot(ctx context.Context) (release func(), err error) {
+	select {
+	case previewSlot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return func() {
+		debug.FreeOSMemory() // or the next one would come on top of this one
+		<-previewSlot
+	}, nil
+}
+
 func readPreviewFile(path string) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, errors.New("the picture's file cannot be opened")
+		return nil, errors.New("the message's file cannot be opened")
 	}
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, errors.New("the picture's file cannot be read")
+		return nil, errors.New("the message's file cannot be read")
 	}
 	if info.Size() > maxPreviewFileBytes {
 		return nil, errPreviewBytes
 	}
 	data := make([]byte, info.Size())
 	if _, err := io.ReadFull(file, data); err != nil {
-		return nil, errors.New("the picture's file cannot be read")
+		return nil, errors.New("the message's file cannot be read")
 	}
 	return data, nil
 }

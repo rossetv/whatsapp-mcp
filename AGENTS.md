@@ -20,6 +20,7 @@ whatsapp-mcp/
 ├── whatsapp-bridge/        # Go bridge — talks to WhatsApp Web via whatsmeow
 │   ├── main.go             # REST API + event loop
 │   ├── send_handed.go      # /api/send-handed and /api/recipient
+│   ├── pdf.go              # /api/pdf: PDFium in a WebAssembly sandbox with no files
 │   ├── webhook.go          # Outgoing webhook for incoming messages
 │   └── store/              # SQLite (whatsapp.db, messages.db) + media — gitignored
 ├── whatsapp-mcp-server/    # Python MCP server — exposes tools to AI clients
