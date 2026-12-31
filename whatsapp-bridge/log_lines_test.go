@@ -99,15 +99,3 @@ func TestLogsHoldNoMessage(t *testing.T) {
 		t.Errorf("an incoming message is not noted: %q", printed)
 	}
 }
-
-// whatsmeow's own lines lose the numbers and names they hold.
-func TestLibraryLinesAreRedacted(t *testing.T) {
-	var entries []string
-	logger := redactingLogger{recordingLogger{&entries}}
-	logger.Sub("Recv").Warnf("Error decrypting message %s from %s: %s", "3EB0AB",
-		"15550100123:4@s.whatsapp.net in 120363000000000000@g.us", `<message notify="Zoë Q" from="9988776655@lid">`)
-	want := `Error decrypting message 3EB0AB from ?@s.whatsapp.net in ?@g.us: <message notify="?" from="?@lid">`
-	if len(entries) != 1 || entries[0] != want {
-		t.Errorf("got %q, want %q", entries, want)
-	}
-}

@@ -1534,7 +1534,7 @@ func resolveRecipientJID(ctx context.Context, client *whatsmeow.Client, recipien
 			}
 			info, infoErr := client.GetUserInfo(ctx, []types.JID{recipientJID})
 			if infoErr != nil {
-				fmt.Printf("Warning: server LID lookup failed: %v\n", infoErr)
+				fmt.Printf("Warning: server LID lookup failed: %s\n", redactText(infoErr.Error()))
 			} else if userInfo, ok := info[recipientJID]; ok && !userInfo.LID.IsEmpty() {
 				fmt.Println("Resolved the recipient to a LID via the server")
 				recipientJID = userInfo.LID
@@ -1894,7 +1894,7 @@ func deliver(client *whatsmeow.Client, messageStore *MessageStore, recipient str
 	}
 
 	if messageStore != nil && recipientJID.Server == types.GroupServer {
-		snapshotGroupSend(client, messageStore, resp.ID, recipientJID, waLog.Stdout("Receipts", "WARN", true))
+		snapshotGroupSend(client, messageStore, resp.ID, recipientJID, redacting(waLog.Stdout("Receipts", "WARN", true)))
 	}
 
 	return statusSent, fmt.Sprintf("Message sent to %s", recipient), resp.ID
@@ -2518,10 +2518,7 @@ func mediaHTTPClient(base http.RoundTripper) *http.Client {
 
 // newWhatsAppClient makes every client the bridge uses, so that each one caps its chat file downloads.
 func newWhatsAppClient(device *store.Device, log waLog.Logger) *whatsmeow.Client {
-	if log != nil {
-		log = redactingLogger{log}
-	}
-	client := whatsmeow.NewClient(device, log)
+	client := whatsmeow.NewClient(device, redacting(log))
 	client.SetMediaHTTPClient(mediaHTTPClient(http.DefaultTransport.(*http.Transport).Clone()))
 	return client
 }
@@ -3254,13 +3251,13 @@ func main() {
 	}
 	flag.Parse()
 
-	logger := waLog.Stdout("Client", "INFO", true)
+	logger := redacting(waLog.Stdout("Client", "INFO", true))
 	logger.Infof("Starting WhatsApp client...")
 
 	logger.Infof("%s", webhookStartupMessage(forwardSelfMessages))
 
 	// Create database connection for storing session data
-	dbLog := waLog.Stdout("Database", "INFO", true)
+	dbLog := redacting(waLog.Stdout("Database", "INFO", true))
 
 	// Create directory for database if it doesn't exist. Owner-only (0700),
 	// same reasoning as NewMessageStore.
