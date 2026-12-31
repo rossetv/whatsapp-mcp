@@ -26,9 +26,9 @@ A chat you mark as unread on your phone still shows as read here.
 | `download_media` | Saves an attachment and gives its path on your computer |
 | `transcribe_audio` | Turns a voice note into text; [set it up first](configuration.md#voice-notes) |
 
-A long PDF comes a few pages at a time, and the AI asks for the next ones. A PDF of over 32 MB, or locked with a password, is not shown.
-
 Reading never marks anything as read. WhatsApp deletes old attachments from its servers, so download the ones you need. Files over 64 MB are not fetched. You can have saved files [deleted after use](configuration.md#mcp-server).
+
+A long PDF comes a few pages at a time, and the AI asks for the next ones. A PDF of over 32 MB, or locked with a password, is not shown.
 
 ## Send
 
