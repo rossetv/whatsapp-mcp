@@ -106,7 +106,7 @@ func sendWebhookPayload(payload WebhookPayload) {
 
 	req, err := http.NewRequest(http.MethodPost, webhookURL, bytes.NewBuffer(jsonData))
 	if err != nil {
-		fmt.Printf("Error building webhook request: %v\n", err)
+		fmt.Printf("Error building webhook request: %v\n", withoutURL(err))
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -123,13 +123,13 @@ func sendWebhookPayload(payload WebhookPayload) {
 
 	resp, err := webhookClient.Do(req)
 	if err != nil {
-		fmt.Printf("Error sending webhook: %v\n", err)
+		fmt.Printf("Error sending webhook: %v\n", withoutURL(err))
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == 200 {
-		fmt.Printf("✓ Webhook sent for message from %s\n", payload.Sender)
+		fmt.Println("✓ Webhook sent")
 	} else {
 		fmt.Printf("⚠ Webhook failed with status %d\n", resp.StatusCode)
 	}

@@ -66,7 +66,7 @@ func readOutboundMedia(mediaPath string, allowedRoots []string, wantSHA256 strin
 }
 
 func logMediaRefusal(err error) {
-	fmt.Printf("media_path refused: %q\n", err.Error())
+	fmt.Printf("media_path refused: %q\n", withoutPath(err).Error())
 }
 
 func validSHA256(s string) bool {
@@ -79,6 +79,19 @@ func withoutURL(err error) error {
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
 		return urlErr.Err
+	}
+	return err
+}
+
+// withoutPath takes a file's path out of a file error: it can hold a number or a file's name.
+func withoutPath(err error) error {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return fmt.Errorf("%s: %w", pathErr.Op, pathErr.Err)
+	}
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return fmt.Errorf("%s: %w", linkErr.Op, linkErr.Err)
 	}
 	return err
 }
@@ -152,7 +165,7 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 		return "", errors.New("media_path is empty")
 	}
 	if !filepath.IsAbs(mediaPath) {
-		return "", fmt.Errorf("media_path must be absolute, got %q", mediaPath)
+		return "", errors.New("media_path must be absolute")
 	}
 
 	resolved, err := filepath.EvalSymlinks(mediaPath)
@@ -165,7 +178,7 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 		return "", fmt.Errorf("stat media_path: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("media_path is not a regular file: %q", resolved)
+		return "", errors.New("media_path is not a regular file")
 	}
 	waiting, err := inSendFiles(resolved)
 	if err != nil {
@@ -180,11 +193,8 @@ func validateMediaPath(mediaPath string, allowedRoots []string) (string, error) 
 			return resolved, nil
 		}
 	}
-	return "", fmt.Errorf(
-		"media_path %q is outside the configured media roots; "+
-			"set WHATSAPP_MEDIA_ROOTS to allow additional directories",
-		resolved,
-	)
+	return "", errors.New("media_path is outside the configured media roots; " +
+		"set WHATSAPP_MEDIA_ROOTS to allow additional directories")
 }
 
 // readMediaFile reads a path that validateMediaPath returned. Whoever may write
