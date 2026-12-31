@@ -18,9 +18,9 @@ package main
 //     we close that hole.
 //
 // Backwards compatibility: this is a breaking change. Existing deploys must
-// either set WHATSAPP_BRIDGE_TOKEN to the printed token in the MCP server
-// env, or read the token file. The bridge prints a loud one-time banner at
-// startup when it generates a fresh token so users notice.
+// either set WHATSAPP_BRIDGE_TOKEN in both processes, or let the MCP server read
+// the token file. When it generates a token, the bridge says where it is, once,
+// in a loud banner; the token itself is never printed.
 
 import (
 	"crypto/rand"
@@ -88,9 +88,8 @@ func loadOrCreateBridgeToken() (token string, freshlyGenerated bool, err error) 
 	return newToken, true, nil
 }
 
-// printTokenBanner prints a high-visibility startup message when a fresh
-// token has been written. This is the user's only chance to copy the token
-// without having to cat the file, so it's intentionally noisy.
+// printTokenBanner says, noisily and once, where a freshly written token is.
+// It does not print it: a log is kept and read by more than the token's file is.
 func printTokenBanner(port int) {
 	fmt.Println()
 	fmt.Println("════════════════════════════════════════════════════════════════════")
