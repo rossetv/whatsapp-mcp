@@ -3245,6 +3245,13 @@ func renderPairingQRCodes(qrChan <-chan whatsmeow.QRChannelItem, w io.Writer, re
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		if err := checkHealth(); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		return
+	}
 	flag.Parse()
 
 	logger := waLog.Stdout("Client", "INFO", true)
