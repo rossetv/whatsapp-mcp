@@ -30,6 +30,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import uploads
+from slow_tick import SlowTickServer
 
 # The whole body has this long, and on top of it the time its size takes at this speed.
 SLOW_GRACE_SECONDS = 30
@@ -428,8 +429,8 @@ def _socket(setting: str) -> Path:
     return address
 
 
-def _server(app: Starlette, address: Path) -> uvicorn.Server:
-    return uvicorn.Server(
+def _server(app: Starlette, address: Path) -> SlowTickServer:
+    return SlowTickServer(
         uvicorn.Config(
             app,
             uds=str(address),

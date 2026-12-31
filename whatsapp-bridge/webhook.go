@@ -106,7 +106,7 @@ func sendWebhookPayload(payload WebhookPayload) {
 
 	req, err := http.NewRequest(http.MethodPost, webhookURL, bytes.NewBuffer(jsonData))
 	if err != nil {
-		fmt.Printf("Error building webhook request: %v\n", err)
+		fmt.Printf("Error building webhook request: %v\n", withoutURL(err))
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -123,13 +123,13 @@ func sendWebhookPayload(payload WebhookPayload) {
 
 	resp, err := webhookClient.Do(req)
 	if err != nil {
-		fmt.Printf("Error sending webhook: %v\n", err)
+		fmt.Printf("Error sending webhook: %v\n", withoutURL(err))
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == 200 {
-		fmt.Printf("✓ Webhook sent for message from %s\n", payload.Sender)
+		fmt.Println("✓ Webhook sent")
 	} else {
 		fmt.Printf("⚠ Webhook failed with status %d\n", resp.StatusCode)
 	}
@@ -177,13 +177,13 @@ func SendWebhookWithMedia(
 	if localPath != "" {
 		info, statErr := os.Stat(localPath)
 		if statErr != nil {
-			fmt.Printf("⚠ Could not stat media file for base64 encoding: %v\n", statErr)
+			fmt.Printf("⚠ Could not stat media file for base64 encoding: %v\n", withoutPath(statErr))
 		} else if info.Size() > maxMediaBase64Bytes {
 			fmt.Printf("⚠ Media file too large for base64 encoding (%d bytes), skipping MediaBase64\n", info.Size())
 		} else if data, err := os.ReadFile(localPath); err == nil {
 			mediaBase64 = base64.StdEncoding.EncodeToString(data)
 		} else {
-			fmt.Printf("⚠ Could not read media file for base64 encoding: %v\n", err)
+			fmt.Printf("⚠ Could not read media file for base64 encoding: %v\n", withoutPath(err))
 		}
 	}
 

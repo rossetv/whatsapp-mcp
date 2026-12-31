@@ -144,12 +144,12 @@ func handleReceipt(client *whatsmeow.Client, messageStore *MessageStore, v *even
 			ids[i] = string(id)
 		}
 		if ts, ok, err := messageStore.MaxMessageTimestamp(chatJID, ids); err != nil {
-			logger.Warnf("Failed to look up read receipt message times for %s: %v", chatJID, err)
+			logger.Warnf("Failed to look up read receipt message times: %v", err)
 		} else if ok {
 			readAt = ts
 		}
 		if err := messageStore.MarkChatRead(chatJID, readAt); err != nil {
-			logger.Warnf("Failed to mark chat %s read: %v", chatJID, err)
+			logger.Warnf("Failed to mark a chat read: %v", err)
 		}
 	}
 

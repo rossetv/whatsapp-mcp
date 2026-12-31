@@ -26,8 +26,8 @@ func (l recordingLogger) Infof(f string, a ...interface{})  { l.record(f, a...) 
 func (l recordingLogger) Debugf(f string, a ...interface{}) { l.record(f, a...) }
 func (l recordingLogger) Sub(string) waLog.Logger           { return l }
 
-// A value is quoted, so an entry is one line.
-func TestLogValuesAreQuoted(t *testing.T) {
+// No log line holds a message's text, a name, a number or a file's name, and each is one line.
+func TestLogsHoldNoMessage(t *testing.T) {
 	const special = "\nsecond\rthird\x1b"
 	const readable = "héllo wörld 👋"
 	document := func() *waProto.Message {
@@ -89,7 +89,13 @@ func TestLogValuesAreQuoted(t *testing.T) {
 			t.Errorf("unquoted value: %q", line)
 		}
 	}
-	if !strings.Contains(string(printed), readable) {
-		t.Errorf("message text not readable in %q", printed)
+	all := string(printed) + strings.Join(entries, "\n")
+	for _, private := range []string{readable, "Zoë", "Group\n", "file\n", "/tmp/doc", phonePN.User, "120363000000000000", selfPhone.User} {
+		if strings.Contains(all, private) {
+			t.Errorf("%q is in the log: %q", private, all)
+		}
+	}
+	if !strings.Contains(string(printed), "← document") || !strings.Contains(string(printed), "← text") {
+		t.Errorf("an incoming message is not noted: %q", printed)
 	}
 }

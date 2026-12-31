@@ -28,6 +28,7 @@ import transcription
 import uploads
 from mcp_config import resolve_handover, resolve_host, resolve_port, resolve_transport
 from parent_watchdog import install_stdio_parent_watchdog
+from slow_tick import SlowTickServer
 from whatsapp import (
     MESSAGES_DB_PATH,
     NOWHERE,
@@ -1064,7 +1065,7 @@ async def _serve_http(host: str, port: int, check: access.AccessCheck | None = N
         log_level=mcp.settings.log_level.lower(),
         timeout_keep_alive=_KEEP_ALIVE_SECONDS,
     )
-    await uvicorn.Server(config).serve()
+    await SlowTickServer(config).serve()
 
 
 _TIDY_SECONDS = 60

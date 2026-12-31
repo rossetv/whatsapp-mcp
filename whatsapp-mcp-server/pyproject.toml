@@ -40,7 +40,7 @@ Repository = "https://github.com/verygoodplugins/whatsapp-mcp"
 Issues = "https://github.com/verygoodplugins/whatsapp-mcp/issues"
 
 [tool.setuptools]
-py-modules = ["main", "access","whatsapp", "audio", "mcp_config", "parent_watchdog", "transcription", "media_preview", "uploads", "upload_server", "handover", "handed"]
+py-modules = ["main", "access","whatsapp", "audio", "mcp_config", "parent_watchdog", "transcription", "media_preview", "uploads", "upload_server", "handover", "handed", "slow_tick"]
 
 [tool.mcp]
 name = "io.github.verygoodplugins/whatsapp-mcp"
