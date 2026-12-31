@@ -91,12 +91,11 @@ func loadOrCreateBridgeToken() (token string, freshlyGenerated bool, err error) 
 // printTokenBanner prints a high-visibility startup message when a fresh
 // token has been written. This is the user's only chance to copy the token
 // without having to cat the file, so it's intentionally noisy.
-func printTokenBanner(token string, port int) {
+func printTokenBanner(port int) {
 	fmt.Println()
 	fmt.Println("════════════════════════════════════════════════════════════════════")
 	fmt.Println("  WHATSAPP BRIDGE AUTH TOKEN — first-time setup")
 	fmt.Println("════════════════════════════════════════════════════════════════════")
-	fmt.Printf("  Token:          %s\n", token)
 	fmt.Printf("  Stored at:      %s (mode 0600)\n", tokenFilePath)
 	fmt.Printf("  Bridge URL:     http://127.0.0.1:%d/api\n", port)
 	fmt.Println()
