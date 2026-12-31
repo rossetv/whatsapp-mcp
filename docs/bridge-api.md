@@ -31,7 +31,7 @@ curl http://127.0.0.1:8080/api/health \
 - for a person, `phone_jid` and `on_whatsapp`;
 - for a group, `name`, `participants` (you among them), `not_in_contacts`, how many of the others have no full name in your address book (missing when it could not be read), and `people_digest`, a SHA-256 that changes when who is in the group does.
 
-`/download` and `/preview` ask your phone for a file that WhatsApp no longer gives out, and wait up to 45 seconds for it. When that does not bring it back, the `message` says why, and `/download` answers `410`.
+`/download`, and whatever shows a file, asks your phone for one that WhatsApp no longer gives out, and waits up to 45 seconds for it. When that does not bring it back, the `message` says why, and `/download` answers `410`.
 
 `/preview` reads files of up to 32 MB, and shows the first frame of a moving one. The most megapixels it takes:
 
