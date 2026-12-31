@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="532" viewBox="0 0 830 532" role="img" aria-label="Claude asks for a PDF Alice sent two months ago. WhatsApp has deleted it and answers 410 Gone. The bridge now asks your phone to upload it again and waits up to 45 seconds. If the phone still has the file, Claude gets it and the new address is kept. If not, or if the phone does not answer, Claude is told which."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8.3s linear infinite}
+@keyframes k0{0%,6.03%{opacity:0}8.44%,14.47%{opacity:1}16.88%,100%{opacity:0}}@keyframes k1{0%,13.27%{opacity:0;stroke-dashoffset:37}13.51%{opacity:1;stroke-dashoffset:37}16.17%,19.79%{opacity:1;stroke-dashoffset:0}23.41%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,13.27%{transform:translate(260px,138px);opacity:0}13.63%{transform:translate(260px,138px);opacity:1}16.17%{transform:translate(297px,138px);opacity:1}18.58%,100%{transform:translate(297px,138px);opacity:0}}@keyframes k3{0%,16.17%{opacity:0}18.58%,24.61%{opacity:1}27.03%,100%{opacity:0}}@keyframes k4{0%,23.41%{opacity:0;stroke-dashoffset:37}23.65%{opacity:1;stroke-dashoffset:37}26.31%,29.93%{opacity:1;stroke-dashoffset:0}33.55%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,23.41%{transform:translate(533px,138px);opacity:0}23.77%{transform:translate(533px,138px);opacity:1}26.31%{transform:translate(570px,138px);opacity:1}28.73%,100%{transform:translate(570px,138px);opacity:0}}@keyframes k6{0%,26.31%{opacity:0}28.73%,34.76%{opacity:1}37.17%,100%{opacity:0}}@keyframes k7{0%,33.55%{opacity:0;stroke-dashoffset:331.5}33.79%{opacity:1;stroke-dashoffset:331.5}40.51%,44.13%{opacity:1;stroke-dashoffset:0}47.74%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,33.55%{transform:translate(688px,180px);opacity:0}33.91%{transform:translate(688px,180px);opacity:1}34.39%{transform:translate(688px,204px);opacity:1}34.54%{transform:translate(685.8px,210.8px);opacity:1}34.67%{transform:translate(679px,213px);opacity:1}39.75%{transform:translate(424px,213px);opacity:1}39.89%{transform:translate(417.3px,215.3px);opacity:1}40.03%{transform:translate(415px,222px);opacity:1}40.51%{transform:translate(415px,246px);opacity:1}42.92%,100%{transform:translate(415px,246px);opacity:0}}@keyframes k9{0%,40.51%{opacity:0}42.92%,48.95%{opacity:1}51.36%,100%{opacity:0}}@keyframes k10{0%,47.74%{opacity:0;stroke-dashoffset:37}47.98%{opacity:1;stroke-dashoffset:37}50.65%,54.27%{opacity:1;stroke-dashoffset:0}57.89%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,47.74%{transform:translate(533px,298px);opacity:0}48.11%{transform:translate(533px,298px);opacity:1}50.65%{transform:translate(570px,298px);opacity:1}53.06%,100%{transform:translate(570px,298px);opacity:0}}@keyframes k12{0%,50.65%{opacity:0}53.06%,59.09%{opacity:1}61.5%,100%{opacity:0}}@keyframes k13{0%,57.89%{opacity:0;stroke-dashoffset:37}58.13%{opacity:1;stroke-dashoffset:37}60.79%,64.41%{opacity:1;stroke-dashoffset:0}68.03%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k14{0%,57.89%{transform:translate(297px,298px);opacity:0}58.25%{transform:translate(297px,298px);opacity:1}60.79%{transform:translate(260px,298px);opacity:1}63.2%,100%{transform:translate(260px,298px);opacity:0}}@keyframes k15{0%,60.79%{opacity:0}63.2%,69.23%{opacity:1}71.65%,100%{opacity:0}}@keyframes k16{0%,72.85%{opacity:0}75.26%,81.29%{opacity:1}83.7%,100%{opacity:0}}@keyframes k17{0%,80.09%{opacity:0;stroke-dashoffset:46}80.33%{opacity:1;stroke-dashoffset:46}83.11%,86.73%{opacity:1;stroke-dashoffset:0}90.35%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%,80.09%{transform:translate(415px,350px);opacity:0}80.45%{transform:translate(415px,350px);opacity:1}83.11%{transform:translate(415px,396px);opacity:1}85.53%,100%{transform:translate(415px,396px);opacity:0}}@keyframes k19{0%,83.11%{opacity:0}85.53%,91.56%{opacity:1}93.97%,100%{opacity:0}}@keyframes k20{0%,6.03%{opacity:0}8.44%,69.23%{opacity:1}71.65%,100%{opacity:0}}@keyframes k21{0%,72.85%{opacity:0}75.26%,91.56%{opacity:1}93.97%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="531" rx="14" class="page"/>
+<text x="24" y="40" textLength="590.3" class="f-title c-ink">A file WhatsApp has deleted comes back from your phone</text>
+<text x="24" y="63" textLength="555.2" class="f-sub c-quiet">WhatsApp keeps attachments for some weeks; your phone often keeps them longer.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k20">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="90" textLength="130.7" class="f-label c-blue">Your phone still has it.</text>
+<circle cx="204.7" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k21">
+<circle cx="204.7" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="218.7" y="90" textLength="130" class="f-label c-grey">It does not, or it is off.</text>
+<g transform="translate(0 28)">
+<rect x="24" y="97.5" width="236" height="84" rx="10" class="shade"/>
+<rect x="24" y="96" width="236" height="84" rx="10" class="card"/>
+<rect x="36" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 128.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="76" y="126" textLength="44.2" class="f-bold c-ink">Claude</text>
+<text x="76" y="142.5" textLength="140.1" class="f-small c-quiet">asks for a PDF Alice sent</text>
+<text x="76" y="159" textLength="90.5" class="f-small c-quiet">two months ago</text>
+<rect x="297" y="97.5" width="236" height="84" rx="10" class="shade"/>
+<rect x="297" y="96" width="236" height="84" rx="10" class="card"/>
+<rect x="309" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(314.4 128.4) scale(0.8)" class="icon s-white"><rect x="3.6" y="3.6" width="7" height="7" rx="1.6"/><rect x="13.4" y="3.6" width="7" height="7" rx="1.6"/><rect x="3.6" y="13.4" width="7" height="7" rx="1.6"/><rect x="13.4" y="13.4" width="7" height="7" rx="1.6"/></g>
+<text x="349" y="126" textLength="68.4" class="f-bold c-ink">The bridge</text>
+<text x="349" y="142.5" textLength="148.6" class="f-small c-quiet">asks WhatsApp for the file</text>
+<text x="349" y="159" textLength="82.2" class="f-small c-quiet">first, as before</text>
+<rect x="570" y="97.5" width="236" height="84" rx="10" class="shade"/>
+<rect x="570" y="96" width="236" height="84" rx="10" class="card"/>
+<rect x="582" y="123" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(587.4 128.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="622" y="134.3" textLength="65.7" class="f-bold c-ink">WhatsApp</text>
+<text x="622" y="150.8" textLength="137.6" class="f-small c-quiet">has deleted it: 410 Gone</text>
+<rect x="297" y="247.5" width="236" height="104" rx="10" class="shade"/>
+<rect x="297" y="246" width="236" height="104" rx="10" class="tint-blue marked"/>
+<rect x="309" y="283" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(314.4 288.4) scale(0.8)" class="icon s-white"><path d="M20.6 3.4L3.4 10.2l6.8 3.6 3.6 6.8zM10.2 13.8l4.4-4.4"/></g>
+<text x="349" y="277.8" textLength="68.4" class="f-bold c-ink">The bridge</text>
+<text x="349" y="294.3" textLength="149" class="f-small c-quiet">asks your phone to upload</text>
+<text x="349" y="310.8" textLength="134.2" class="f-small c-quiet">it again, and waits up to</text>
+<text x="349" y="327.3" textLength="66.1" class="f-small c-quiet">45 seconds</text>
+<rect x="570" y="247.5" width="236" height="104" rx="10" class="shade"/>
+<rect x="570" y="246" width="236" height="104" rx="10" class="card"/>
+<rect x="582" y="283" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(587.4 288.4) scale(0.8)" class="icon s-white"><rect x="6.8" y="2.8" width="10.4" height="18.4" rx="2.4"/><path d="M10.8 18h2.4"/></g>
+<text x="622" y="286" textLength="71.7" class="f-bold c-ink">Your phone</text>
+<text x="622" y="302.5" textLength="109.5" class="f-small c-quiet">still has the file and</text>
+<text x="622" y="319" textLength="132" class="f-small c-quiet">uploads it to WhatsApp</text>
+<rect x="24" y="247.5" width="236" height="104" rx="10" class="shade"/>
+<rect x="24" y="246" width="236" height="104" rx="10" class="tint-blue marked"/>
+<rect x="36" y="283" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 288.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="76" y="277.8" textLength="122.5" class="f-bold c-ink">Claude gets the file</text>
+<text x="76" y="294.3" textLength="125.4" class="f-small c-quiet">and its new address is</text>
+<text x="76" y="310.8" textLength="138.5" class="f-small c-quiet">kept, so next time needs</text>
+<text x="76" y="327.3" textLength="52.8" class="f-small c-quiet">no phone</text>
+<rect x="297" y="397.5" width="509" height="84" rx="10" class="shade"/>
+<rect x="297" y="396" width="509" height="84" rx="10" class="tint-blue marked"/>
+<rect x="309" y="423" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(314.4 428.4) scale(0.8)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="349" y="426" textLength="123.1" class="f-bold c-ink">Not found, and why</text>
+<text x="349" y="442.5" textLength="352.8" class="f-small c-quiet">your phone does not have it any more, or did not answer: open</text>
+<text x="349" y="459" textLength="163.7" class="f-small c-quiet">WhatsApp on it and try again</text>
+<path d="M260 138L297 138" class="line"/>
+<path d="M292.2 134.4L297 138L292.2 141.6" class="line"/>
+<path d="M533 138L570 138" class="line"/>
+<path d="M565.2 134.4L570 138L565.2 141.6" class="line"/>
+<path d="M688 180L688 204Q688 213 679 213L424 213Q415 213 415 222L415 246" class="line"/>
+<path d="M411.4 241.2L415 246L418.6 241.2" class="line"/>
+<path d="M533 298L570 298" class="line"/>
+<path d="M565.2 294.4L570 298L565.2 301.6" class="line"/>
+<path d="M537.8 294.4L533 298L537.8 301.6" class="line"/>
+<path d="M297 298L260 298" class="line"/>
+<path d="M264.8 294.4L260 298L264.8 301.6" class="line"/>
+<path d="M415 350L415 396" class="line"/>
+<path d="M411.4 391.2L415 396L418.6 391.2" class="line"/>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="95" width="238" height="86" rx="11" class="ring l-blue"/>
+</g>
+<path d="M260 138L297 138" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="296" y="95" width="238" height="86" rx="11" class="ring l-blue"/>
+</g>
+<path d="M533 138L570 138" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="569" y="95" width="238" height="86" rx="11" class="ring l-blue"/>
+</g>
+<path d="M688 180L688 204Q688 213 679 213L424 213Q415 213 415 222L415 246" stroke-dasharray="331.5" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="296" y="245" width="238" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M533 298L570 298" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k12">
+<rect x="569" y="245" width="238" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M297 298L260 298" stroke-dasharray="37" class="play hot l-blue" style="animation-name:k13"/>
+<g class="play" style="animation-name:k14"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k15">
+<rect x="23" y="245" width="238" height="106" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k16">
+<rect x="296" y="245" width="238" height="106" rx="11" class="ring l-grey"/>
+</g>
+<path d="M415 350L415 396" stroke-dasharray="46" class="play hot l-grey" style="animation-name:k17"/>
+<g class="play" style="animation-name:k18"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k19">
+<rect x="296" y="395" width="511" height="86" rx="11" class="ring l-grey"/>
+</g>
+<rect x="471.9" y="235" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="481.9" y="250.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="198.9" y="235" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="208.9" y="250.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="385" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="400.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>
